@@ -2143,6 +2143,28 @@ export const faturaService = {
     return data
   },
 
+  // Item 2 (0.0.166): carregamento SOB DEMANDA das faturas — busca as faturas do cartão
+  // em uma FAIXA de competências [compInicial..compFinal] (strings YYYY-MM comparáveis
+  // lexicograficamente). Apenas escopo de busca: nenhuma semântica financeira muda.
+  async listFaturasCartaoFaixa(
+    workspaceId: string,
+    cartaoId: string,
+    compInicial: string,
+    compFinal: string,
+  ): Promise<any[]> {
+    const { data, error } = await db
+      .from('faturas')
+      .select('*')
+      .eq('workspace_id', workspaceId)
+      .eq('cartao_id', cartaoId)
+      .gte('competencia', compInicial)
+      .lte('competencia', compFinal)
+      .order('competencia', { ascending: true })
+
+    if (error) throw error
+    return data || []
+  },
+
   async getOrCreateFatura(
     workspaceId: string,
     cartaoId: string,

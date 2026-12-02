@@ -172,25 +172,23 @@ export default function Index() {
   const wsId =
     currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
 
+  // Item 1 (0.0.166): carrega a fatura de cada cartão na competência em exibição,
+  // para o quadro "Total das Faturas" (soma das faturas de cartão da competência —
+  // mesma fonte da tela de Cartões: resumo por cartão + competência). O histórico
+  // completo deixa de ser carregado aqui (não é usado por este quadro).
   const carregarFaturasCartoes = async (listaCartoes: Cartao[], comp: string) => {
     if (!wsId || listaCartoes.length === 0) return
     try {
       const resTemp: Record<string, any> = {}
-      const fMapTemp: Record<string, Fatura[]> = {}
 
       await Promise.all(
         listaCartoes.map(async (c) => {
-          const [resumo, historico] = await Promise.all([
-            faturaService.getResumoFaturaCompetencia(wsId, c.id, comp),
-            faturaService.listFaturasCartao(wsId, c.id),
-          ])
-          resTemp[c.id] = resumo
-          fMapTemp[c.id] = historico
+          resTemp[c.id] = await faturaService.getResumoFaturaCompetencia(wsId, c.id, comp)
         }),
       )
 
       setResumosFatura(resTemp)
-      setFaturasMap(fMapTemp)
+      setFaturasMap({})
     } catch (err) {
       console.warn('Erro ao carregar detalhes de faturas:', err)
     }
@@ -972,8 +970,16 @@ export default function Index() {
           {cartoes.length > 0 &&
             (() => {
               const limiteConsolidado = cartoes.reduce((acc, c) => acc + (c.limite || 0), 0)
-              // Regra SAP Build 5: O quadro "Total das Faturas" na página inicial reflete
-              // a soma do consolidado global do banco (mesma fonte e valor de "Total Comprometido" em Meus Cartões)
+              // Item 1 (0.0.166): "Total das Faturas" = soma das faturas de cartão da
+              // competência em exibição (resumo por cartão — MESMA FONTE da tela de
+              // Cartões, que é a referência). Antes espelhava o Total Comprometido
+              // (decisão da Build 5), o que fazia os dois quadros serem iguais.
+              const totalDasFaturas = cartoes.reduce((acc, c) => {
+                const r = resumosFatura[c.id]
+                if (!r) return acc
+                return acc + Number(r.valor_total ?? r.fatura?.valor_total ?? 0)
+              }, 0)
+              // "Total comprometido" permanece com a regra global única (Build 5) — intocado
               const totalComprometidoGeral = cartoes.reduce((acc, c) => {
                 return acc + Number(c.total_comprometido || 0)
               }, 0)
@@ -990,7 +996,7 @@ export default function Index() {
                       Total das Faturas
                     </div>
                     <div className="text-lg font-bold text-rose-600 mt-0.5">
-                      {ocultarSaldos ? '••••••' : formatMoneyBRL(totalComprometidoGeral)}
+                      {ocultarSaldos ? '••••••' : formatMoneyBRL(totalDasFaturas)}
                     </div>
                     <div className="text-[10px] text-rose-700/80 mt-0.5">
                       Competência {competenciaFiltro}

@@ -72,6 +72,8 @@ import {
 import { toast } from 'sonner'
 import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
+import { useRef } from 'react'
+import { deslocarCompetencia, calcularFaixaPadrao } from '@/lib/historicoFaturas'
 
 // P3/P2: filtro de classe (estrutura real, nunca texto da descrição) + ordem pela data ORIGINAL.
 // Aplicados sobre a coleção já unificada e pré-ordenada pelo service (padrão Data ↓).
@@ -118,6 +120,12 @@ export default function CartoesPage() {
   const [cartoes, setCartoes] = useState<Cartao[]>([])
   const [contas, setContas] = useState<Conta[]>([])
   const [faturasMap, setFaturasMap] = useState<Record<string, Fatura[]>>({})
+  const faturasMapRef = useRef<Record<string, Fatura[]>>({})
+  faturasMapRef.current = faturasMap
+  // Item 2 (0.0.166): indicador de carregamento do histórico sob demanda
+  const [carregandoHistorico, setCarregandoHistorico] = useState<Record<string, boolean>>({})
+  // Item 2 (0.0.166): 'padrao' = anterior + próxima; 'expandido' = 12 anteriores + 12 próximas
+  const [modoHistorico, setModoHistorico] = useState<'padrao' | 'expandido'>('padrao')
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingCartao, setEditingCartao] = useState<Cartao | null>(null)
@@ -236,28 +244,37 @@ export default function CartoesPage() {
       setContas(contasList)
       setCategorias(catsList)
 
-      // Carregar histórico de faturas para cada cartão
-      const faturasTemp: Record<string, Fatura[]> = {}
+      // Item 2 (0.0.166): carregamento SOB DEMANDA do histórico de faturas.
+      // Antes: listFaturasCartao carregava TODAS as competências de cada cartão.
+      // Agora: apenas o resumo da competência em exibição é buscado aqui; o
+      // histórico (anterior/próxima, e depois 12+12) é carregado sob demanda
+      // por expandirFaturasFaixa() — sem alterar totais nem status.
+      const t0Faturas = performance.now()
       const resumosTemp: Record<string, any> = {}
 
-      for (const c of data) {
-        const fats = await faturaService.listFaturasCartao(wsId, c.id)
-        faturasTemp[c.id] = fats
-
-        // Build 3: Recálculo dinâmico da competência selecionada
-        try {
-          const resumo = await faturaService.getResumoFaturaCompetencia(
-            wsId,
-            c.id,
-            competenciaFiltro,
-          )
-          resumosTemp[c.id] = resumo
-        } catch (e) {
-          console.warn('Erro ao carregar resumo da fatura:', e)
-        }
-      }
-      setFaturasMap(faturasTemp)
+      await Promise.all(
+        data.map(async (c) => {
+          try {
+            const resumo = await faturaService.getResumoFaturaCompetencia(
+              wsId,
+              c.id,
+              competenciaFiltro,
+            )
+            resumosTemp[c.id] = resumo
+          } catch (e) {
+            console.warn('Erro ao carregar resumo da fatura:', e)
+          }
+        }),
+      )
       setResumosFatura(resumosTemp)
+
+      const tFaturas = Math.round(performance.now() - t0Faturas)
+      console.info(`[SAP-perf] CartoesPage: fatura da competência carregada em ${tFaturas}ms`)
+
+      // Histórico padrão (anterior + próxima) em paralelo, sem bloquear a tela
+      await Promise.all(
+        data.map((c) => expandirFaturasFaixa(c.id, 'padrao', competenciaFiltro, resumosTemp[c.id])),
+      )
     } catch (err: any) {
       toast.error('Erro ao carregar cartões: ' + (err.message || 'tente novamente'))
     } finally {
@@ -281,7 +298,9 @@ export default function CartoesPage() {
     await selecionarCompetencia(novaComp)
   }
 
-  // Selecionar competência específica (ao clicar em card de fatura em Outras Competências)
+  // Selecionar competência específica (ao clicar em card de fatura em Outras Competências
+  // ou ao navegar com as setas). Item 2: recalcula o resumo da competência e garante
+  // anterior/próxima carregadas (o que já veio em outra faixa não é refetchado).
   const selecionarCompetencia = async (novaComp: string) => {
     setCompetenciaFiltro(novaComp)
     if (!wsId) return
@@ -293,9 +312,128 @@ export default function CartoesPage() {
         resumosTemp[c.id] = resumo
       }
       setResumosFatura(resumosTemp)
+      await Promise.all(
+        cartoes.map((c) => expandirFaturasFaixa(c.id, 'padrao', novaComp, resumosTemp[c.id])),
+      )
     } finally {
       setRecalculando(false)
     }
+  }
+
+  // Item 2 (0.0.166): carregamento SOB DEMANDA do histórico de faturas.
+  // modoBusca 'padrao' → apenas ANTERIOR (comp-1) e PRÓXIMA (comp+1) da competência
+  // em exibição; 'expandido' → 12 anteriores + 12 posteriores. O que já foi buscado
+  // NÃO é refetchado: cada lado só busca a parte da faixa ainda não carregada.
+  const expandirFaturasFaixa = async (
+    cartaoId: string,
+    modoBusca: 'padrao' | 'expandido',
+    competenciaAtual: string,
+    resumo?: any,
+  ) => {
+    if (!wsId) return
+    const jaCarregadas = faturasMapRef.current[cartaoId] || []
+    const compsCarregadas = new Set(jaCarregadas.map((f) => f.competencia))
+
+    // Fatura da competência atual (derivada do resumo) entra na lista também
+    const faturaAtual: any | null = resumo?.fatura ? { ...resumo.fatura } : null
+
+    // Faixas-alvo por lado (strings YYYY-MM comparáveis lexicograficamente)
+    const alcanceLados = (() => {
+      if (modoBusca === 'padrao') {
+        return [
+          {
+            lado: 'ant',
+            ini: deslocarCompetencia(competenciaAtual, -1),
+            fim: deslocarCompetencia(competenciaAtual, -1),
+          },
+          {
+            lado: 'pos',
+            ini: deslocarCompetencia(competenciaAtual, 1),
+            fim: deslocarCompetencia(competenciaAtual, 1),
+          },
+        ]
+      }
+      return [
+        {
+          lado: 'ant',
+          ini: deslocarCompetencia(competenciaAtual, -12),
+          fim: deslocarCompetencia(competenciaAtual, -1),
+        },
+        {
+          lado: 'pos',
+          ini: deslocarCompetencia(competenciaAtual, 1),
+          fim: deslocarCompetencia(competenciaAtual, 12),
+        },
+      ]
+    })()
+
+    // Só busca o trecho ainda não carregado de cada lado
+    const faltantes = alcanceLados
+      .map(({ lado, ini, fim }) => {
+        const doLado = jaCarregadas.filter((f) => f.competencia >= ini && f.competencia <= fim)
+        if (lado === 'ant') {
+          // lado anterior: o mais antigo já carregado define a borda superior
+          const maisAntigaCarregada = doLado.reduce<string | null>(
+            (min, f) => (min === null || f.competencia < min ? f.competencia : min),
+            null,
+          )
+          const fimEfetivo = maisAntigaCarregada
+            ? deslocarCompetencia(maisAntigaCarregada, -1)
+            : fim
+          return fimEfetivo >= ini ? { ini, fim: fimEfetivo } : null
+        }
+        // lado posterior: o mais recente já carregado define a borda inferior
+        const maisRecenteCarregada = doLado.reduce<string | null>(
+          (max, f) => (max === null || f.competencia > max ? f.competencia : max),
+          null,
+        )
+        const iniEfetivo = maisRecenteCarregada ? deslocarCompetencia(maisRecenteCarregada, 1) : ini
+        return iniEfetivo <= fim ? { ini: iniEfetivo, fim } : null
+      })
+      .filter((f): f is { ini: string; fim: string } => f !== null)
+
+    if (faltantes.length === 0) {
+      // Nada novo a buscar — só garante a fatura atual consolidada na lista
+      if (faturaAtual && !compsCarregadas.has(faturaAtual.competencia)) {
+        consolidarFaturas(cartaoId, [], faturaAtual)
+      }
+      return
+    }
+
+    setCarregandoHistorico((prev) => ({ ...prev, [cartaoId]: true }))
+    try {
+      const resultados = await Promise.all(
+        faltantes.map(({ ini, fim }) =>
+          faturaService.listFaturasCartaoFaixa(wsId, cartaoId, ini, fim),
+        ),
+      )
+      consolidarFaturas(cartaoId, resultados.flat(), faturaAtual)
+    } catch (e) {
+      console.warn('Erro ao carregar faturas da faixa:', e)
+    } finally {
+      setCarregandoHistorico((prev) => {
+        const copy = { ...prev }
+        delete copy[cartaoId]
+        return copy
+      })
+    }
+  }
+
+  // Consolida faturas novas + fatura atual no estado, SEM duplicar competência
+  const consolidarFaturas = (cartaoId: string, novas: any[], faturaAtual: any | null) => {
+    setFaturasMap((prev) => {
+      const existentes = (prev[cartaoId] || []).filter(
+        (f) =>
+          !(faturaAtual && f.id === faturaAtual.id) && f.competencia !== faturaAtual?.competencia,
+      )
+      const mapa = new Map<string, any>()
+      if (faturaAtual) mapa.set(faturaAtual.competencia, faturaAtual)
+      for (const f of existentes) mapa.set(f.competencia, f)
+      for (const f of novas) if (!mapa.has(f.competencia)) mapa.set(f.competencia, f)
+      const lista = Array.from(mapa.values())
+      lista.sort((a, b) => a.competencia.localeCompare(b.competencia))
+      return { ...prev, [cartaoId]: lista }
+    })
   }
 
   // Forçar recálculo manual caso o usuário solicite
@@ -485,18 +623,34 @@ export default function CartoesPage() {
     const compItem = item.competencia || competenciaFiltro
     const resumo = resumosFatura[item.cartao_id]
 
-    // Se a fatura estiver paga, bloqueia edição com aviso persistente (Requisito 3)
+    // Item 3 (0.0.166): bloqueio de edição depende EXCLUSIVAMENTE da fatura PAGA
+    // da competência correta (calculada pela DATA DO LANÇAMENTO com os
+    // dia_fechamento/dia_vencimento do cartão — nunca de fechada/vencida, nunca da
+    // competencia da parcela). O resumo só é usado quando sua fatura é a mesma.
+    let compDaFaturaDoLancamento = compItem
+    const cartaoDoItem = cartoes.find((c) => c.id === item.cartao_id)
+    if (item.cartao_id && item.data && cartaoDoItem) {
+      compDaFaturaDoLancamento = faturaService.calcularCompetenciaCartao(
+        item.data,
+        cartaoDoItem.dia_fechamento,
+        cartaoDoItem.dia_vencimento,
+      )
+    }
+
+    const resumoCorrespondente =
+      resumo && resumo.fatura?.competencia === compDaFaturaDoLancamento ? resumo : null
     if (
-      (resumo && resumo.status === 'paga' && resumo.fatura?.competencia === compItem) ||
+      (resumoCorrespondente && resumoCorrespondente.status === 'paga') ||
       (wsId &&
         item.cartao_id &&
-        compItem &&
-        (await faturaService.getFatura(wsId, item.cartao_id, compItem))?.status === 'paga')
+        compDaFaturaDoLancamento &&
+        (await faturaService.getFatura(wsId, item.cartao_id, compDaFaturaDoLancamento))?.status ===
+          'paga')
     ) {
       setBloqueioFaturaInfo({
-        competencia: compItem,
+        competencia: compDaFaturaDoLancamento,
         acao: 'alteracao',
-        detalhes: `A fatura desta compra (${compItem}) já foi paga. Para alterar, reabra a fatura primeiro.`,
+        detalhes: `A fatura desta compra (${compDaFaturaDoLancamento}) já foi paga. Para alterar, reabra a fatura primeiro.`,
       })
       setModalBloqueioOpen(true)
       return
@@ -551,7 +705,9 @@ export default function CartoesPage() {
       return
     }
 
-    // Revalidação prévia de fatura paga
+    // Revalidação prévia de fatura paga — Item 3 (0.0.166): MESMOS critérios de
+    // abrirEdicaoLancamentoFatura: competência calculada pela DATA do lançamento;
+    // bloqueio só se a fatura da competência estiver PAGA (não fechada/vencida).
     if (dados.cartao_id && dados.data) {
       const cartaoObj = cartoes.find((c) => c.id === dados.cartao_id)
       if (cartaoObj) {
@@ -665,14 +821,25 @@ export default function CartoesPage() {
     if (!wsId) return
 
     const compItem = item.competencia || competenciaFiltro
+    // Item 3 (0.0.166): mesmo critério da edição — competência calculada pela
+    // DATA do lançamento; bloqueio somente se a fatura estiver PAGA.
+    const cartaoDoItem = cartoes.find((c) => c.id === item.cartao_id)
+    const compDaFatura =
+      item.cartao_id && item.data && cartaoDoItem
+        ? faturaService.calcularCompetenciaCartao(
+            item.data,
+            cartaoDoItem.dia_fechamento,
+            cartaoDoItem.dia_vencimento,
+          )
+        : compItem
     // Verificar se fatura está paga antes de permitir excluir
-    if (item.cartao_id && compItem) {
-      const fat = await faturaService.getFatura(wsId, item.cartao_id, compItem)
+    if (item.cartao_id && compDaFatura) {
+      const fat = await faturaService.getFatura(wsId, item.cartao_id, compDaFatura)
       if (fat && fat.status === 'paga') {
         setBloqueioFaturaInfo({
-          competencia: compItem,
+          competencia: compDaFatura,
           acao: 'exclusao',
-          detalhes: `A fatura de ${compItem} já foi paga. Para excluir, reabra a fatura primeiro.`,
+          detalhes: `A fatura de ${compDaFatura} já foi paga. Para excluir, reabra a fatura primeiro.`,
         })
         setModalBloqueioOpen(true)
         return
@@ -1874,123 +2041,87 @@ export default function CartoesPage() {
                           </div>
                         </div>
 
-                        {/* Histórico Geral de Faturas */}
+                        {/* Histórico de Faturas — Item 2 (0.0.166): carregamento SOB DEMANDA.
+                            Padrão: apenas fatura anterior + próxima da competência em exibição
+                            (virada de ano tratada pela aritmética YYYY-MM; ausência oculta).
+                            Ao expandir: 12 anteriores + 12 posteriores, sem refetch do já carregado. */}
                         <div>
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
                             <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                               OUTRAS COMPETÊNCIAS CADASTRADAS
                             </span>
-                            {/* C1 (v0.0.97): histórico navegável — Últimas 6/12, Todas
-                                e filtro de competência; padrão (a partir do mês anterior)
-                                ao abrir. Filtro de EXIBIÇÃO no frontend, sem nova query. */}
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModoHistorico('padrao')
-                                  setCompHistorico('')
-                                }}
-                                className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${
-                                  modoHistorico === 'padrao'
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                }`}
-                              >
-                                Padrão
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModoHistorico(6)
-                                  setCompHistorico('')
-                                }}
-                                className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${
-                                  modoHistorico === 6
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                }`}
-                              >
-                                Últimas 6
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModoHistorico(12)
-                                  setCompHistorico('')
-                                }}
-                                className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${
-                                  modoHistorico === 12
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                }`}
-                              >
-                                Últimas 12
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setModoHistorico('todas')}
-                                className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${
-                                  modoHistorico === 'todas'
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                                }`}
-                              >
-                                Todas
-                              </button>
-                              <Input
-                                type="month"
-                                value={compHistorico}
-                                onChange={(e) => {
-                                  setCompHistorico(e.target.value)
-                                  if (e.target.value) setModoHistorico('todas')
-                                }}
-                                placeholder="Filtrar competência"
-                                className="h-7 w-full max-w-[150px] text-[11px] bg-white border-slate-200"
-                              />
+                              {modoHistorico === 'padrao' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setModoHistorico('expandido')
+                                    expandirFaturasFaixa(cartao.id, 'expandido', competenciaFiltro)
+                                  }}
+                                  className="px-2 py-1 rounded-md text-[11px] font-semibold border bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 transition flex items-center gap-1.5"
+                                >
+                                  {carregandoHistorico[cartao.id] ? (
+                                    <>
+                                      <RefreshCw className="w-3 h-3 animate-spin" />
+                                      Carregando...
+                                    </>
+                                  ) : (
+                                    'Ver mais faturas (±12)'
+                                  )}
+                                </button>
+                              ) : (
+                                <>
+                                  <span className="text-[11px] text-slate-500 font-semibold">
+                                    12 anteriores e 12 próximas carregadas
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setModoHistorico('padrao')}
+                                    className="px-2 py-1 rounded-md text-[11px] font-semibold border bg-white text-slate-600 border-slate-200 hover:bg-slate-50 transition"
+                                  >
+                                    Recolher
+                                  </button>
+                                </>
+                              )}
                               <span className="text-[11px] text-slate-400 hidden lg:inline">
                                 Clique no card para abrir os lançamentos daquela fatura
                               </span>
                             </div>
                           </div>
 
-                          {!faturasMap[cartao.id] || faturasMap[cartao.id].length === 0 ? (
+                          {carregandoHistorico[cartao.id] && modoHistorico === 'expandido' ? (
+                            <div className="p-3 bg-white rounded-lg border border-slate-200 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                              Carregando faturas anteriores e próximas...
+                            </div>
+                          ) : !faturasMap[cartao.id] || faturasMap[cartao.id].length === 0 ? (
                             <div className="p-3 bg-white rounded-lg border border-slate-200 text-center text-xs text-slate-400">
                               Nenhuma outra fatura gerada para este cartão.
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                               {(() => {
-                                // Mês anterior ao atual para recorte cronológico inicial
-                                const hoje = new Date()
-                                const mesAnterior = new Date(
-                                  hoje.getFullYear(),
-                                  hoje.getMonth() - 1,
-                                  1,
-                                )
-                                const compMesAnterior = `${mesAnterior.getFullYear()}-${String(mesAnterior.getMonth() + 1).padStart(2, '0')}`
-
                                 const lista = [...faturasMap[cartao.id]]
-                                // Ordenação cronológica CRESCENTE
+                                // Ordenação cronológica CRESCENTE (mesma do fluxo anterior)
                                 lista.sort((a, b) => a.competencia.localeCompare(b.competencia))
 
-                                // C1 (v0.0.97): filtro de EXIBIÇÃO (frontend, sem nova query).
-                                // • 'padrao': a partir do mês anterior (comportamento atual ao abrir)
-                                // • 'todas': histórico completo, inclusive 2025
-                                // • N (6/12): as N competências mais recentes (ordenadas da mais
-                                //   antiga para a mais recente na grade)
-                                // • compHistorico: exibe a(s) fatura(s) A PARTIR da competência
-                                //   escolhida (só ela, se for a mais recente)
+                                // Item 2: 'padrao' exibe APENAS anterior + próxima (exclui a
+                                // competência em exibição, que é a fatura principal acima);
+                                // 'expandido' exibe a faixa completa já carregada (12+12).
                                 let listaFinal = lista
                                 if (modoHistorico === 'padrao') {
-                                  const aPartirDoMesAnterior = lista.filter(
-                                    (f) => f.competencia >= compMesAnterior,
+                                  const anteriores = lista.filter(
+                                    (f) => f.competencia < competenciaFiltro,
                                   )
-                                  listaFinal =
-                                    aPartirDoMesAnterior.length > 0 ? aPartirDoMesAnterior : lista
-                                } else if (compHistorico) {
-                                  listaFinal = lista.filter((f) => f.competencia >= compHistorico)
-                                } else if (typeof modoHistorico === 'number') {
-                                  listaFinal = lista.slice(-modoHistorico)
+                                  const proximas = lista.filter(
+                                    (f) => f.competencia > competenciaFiltro,
+                                  )
+                                  listaFinal = [
+                                    anteriores.length > 0
+                                      ? anteriores[anteriores.length - 1]
+                                      : null,
+                                    proximas.length > 0 ? proximas[0] : null,
+                                  ].filter(Boolean) as typeof lista
                                 }
 
                                 return listaFinal.map((fat) => {
