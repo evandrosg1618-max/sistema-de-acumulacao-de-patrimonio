@@ -1014,6 +1014,47 @@ export default function LancamentosPage() {
     })
   }, [lancamentos, filtroSubcategoria, filtroRegime])
 
+  // Correção pós-homologação (Item 3): vínculo bidirecional entre os filtros de
+  // Categoria e Subcategoria — a restrição é SÓ na LISTA de opções de cada select,
+  // nunca apagando a escolha ativa do outro.
+  // (a) Categoria ativa → Subcategoria lista apenas as subcategorias dela;
+  // (b) Subcategoria ativa → Categoria lista apenas a categoria que a contém
+  //     (o usuário pode lembrar só o nome da subcategoria);
+  // (d) limpar um devolve todas as opções ao outro.
+  const subcategoriasOpcoes = useMemo(() => {
+    if (filtroCategoria !== 'todas') {
+      return ((categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias ||
+        []) as any[]
+    }
+    if (filtroSubcategoria !== 'todas') {
+      const catsComSub = categorias.filter((c: any) =>
+        (c.subcategorias || []).some((s: any) => s.id === filtroSubcategoria),
+      )
+      return catsComSub.flatMap((c: any) => c.subcategorias || [])
+    }
+    return categorias.flatMap((c: any) => c.subcategorias || [])
+  }, [categorias, filtroCategoria, filtroSubcategoria])
+
+  const categoriasOpcoes = useMemo(() => {
+    if (filtroSubcategoria !== 'todas') {
+      return categorias.filter((c: any) =>
+        (c.subcategorias || []).some((s: any) => s.id === filtroSubcategoria),
+      )
+    }
+    return categorias
+  }, [categorias, filtroSubcategoria])
+
+  // Nome da subcategoria ativa, procurando em TODAS as categorias (independe da
+  // categoria escolhida — exibição do trigger do filtro de Subcategorias).
+  const subcategoriaAtiva = useMemo(() => {
+    if (filtroSubcategoria === 'todas') return null
+    for (const c of categorias as any[]) {
+      const sub = (c.subcategorias || []).find((s: any) => s.id === filtroSubcategoria)
+      if (sub) return sub
+    }
+    return null
+  }, [categorias, filtroSubcategoria])
+
   // Item 5 (Build 1): soma sobre EXATAMENTE a lista exibida após todos os filtros
   // (entradas = receitas, saídas = despesas; transferências e ajustes são neutros ao resultado)
   const somaEntradasFiltradas = lancamentosExibidos
@@ -1685,15 +1726,13 @@ export default function LancamentosPage() {
           </div>
         )}
 
-        {/* Filtro: Categorias */}
+        {/* Correção pós-homologação (Item 3): Categorias e Subcategorias sempre ativos,
+            vinculados nos dois sentidos — escolher Categoria restringe as opções de
+            Subcategoria; escolher Subcategoria restringe às categorias que a contêm.
+            Nenhum filtro apaga a escolha ativa do outro; limpar um devolve todas as
+            opções ao outro. A restrição é SÓ na lista de opções. */}
         <div className="shrink-0">
-          <Select
-            value={filtroCategoria}
-            onValueChange={(val) => {
-              setFiltroCategoria(val)
-              setFiltroSubcategoria('todas')
-            }}
-          >
+          <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
             <SelectTrigger className="h-8 text-xs bg-white/70 hover:bg-white border-none shadow-none font-medium text-neutral-700 rounded-xl px-2.5 whitespace-nowrap">
               <span>
                 {filtroCategoria !== 'todas'
@@ -1703,7 +1742,7 @@ export default function LancamentosPage() {
             </SelectTrigger>
             <SelectContent className="bg-white text-slate-900 border-slate-200 max-h-64">
               <SelectItem value="todas">Todas as categorias</SelectItem>
-              {categorias.map((cat) => (
+              {categoriasOpcoes.map((cat) => (
                 <SelectItem key={cat.id} value={cat.id}>
                   {cat.nome}
                 </SelectItem>
@@ -1712,43 +1751,24 @@ export default function LancamentosPage() {
           </Select>
         </div>
 
-        {/* Item 4a (Build 1): Filtro Subcategorias — lista as subcategorias da categoria
-            ativa; sem categoria ativa fica desabilitado com a dica de escolher uma. */}
+        {/* Correção pós-homologação (Item 3): sempre habilitado; lista as subcategorias
+            da categoria ativa (se houver) ou TODAS quando nenhuma categoria escolhida. */}
         <div className="shrink-0">
-          <Select
-            value={filtroSubcategoria}
-            onValueChange={setFiltroSubcategoria}
-            disabled={filtroCategoria === 'todas'}
-          >
-            <SelectTrigger
-              className={`h-8 text-xs rounded-xl px-2.5 whitespace-nowrap shadow-none border-none ${
-                filtroCategoria === 'todas'
-                  ? 'bg-white/40 text-neutral-400 font-medium'
-                  : 'bg-white/70 hover:bg-white font-medium text-neutral-700'
-              }`}
-            >
+          <Select value={filtroSubcategoria} onValueChange={setFiltroSubcategoria}>
+            <SelectTrigger className="h-8 text-xs rounded-xl px-2.5 whitespace-nowrap shadow-none border-none bg-white/70 hover:bg-white font-medium text-neutral-700">
               <span>
                 {filtroSubcategoria !== 'todas'
-                  ? `Subcat: ${
-                      (
-                        (categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias ||
-                        []
-                      ).find((s: any) => s.id === filtroSubcategoria)?.nome || ''
-                    }`
-                  : filtroCategoria === 'todas'
-                    ? 'Subcategorias (escolha uma categoria)'
-                    : 'Subcategorias'}
+                  ? `Subcat: ${subcategoriaAtiva?.nome || ''}`
+                  : 'Subcategorias'}
               </span>
             </SelectTrigger>
             <SelectContent className="bg-white text-slate-900 border-slate-200 max-h-64">
               <SelectItem value="todas">Todas as subcategorias</SelectItem>
-              {((categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias || []).map(
-                (sub: any) => (
-                  <SelectItem key={sub.id} value={sub.id}>
-                    {sub.nome}
-                  </SelectItem>
-                ),
-              )}
+              {subcategoriasOpcoes.map((sub: any) => (
+                <SelectItem key={sub.id} value={sub.id}>
+                  {sub.nome}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -1930,7 +1950,11 @@ export default function LancamentosPage() {
           </div>
         ) : (
           datasOrdenadas.map((dataKey) => {
-            const lancsDoDia = lancamentos.filter((l) => l.data === dataKey)
+            // Correção pós-homologação (Item 1): os itens de cada grupo de data vêm da
+            // MESMA lista das datas dos grupos (lancamentosExibidos) e da "Soma dos
+            // itens filtrados" — antes usava `lancamentos` (sem filtros), o que fazia
+            // o grupo do dia renderizar itens fora do Regime/Subcategoria ativo.
+            const lancsDoDia = lancamentosExibidos.filter((l) => l.data === dataKey)
 
             return (
               <div key={dataKey} className="space-y-1.5">
@@ -2348,11 +2372,6 @@ export default function LancamentosPage() {
           if (lancamentoDetalhe) {
             setLancamentoDetalhe(null)
             irParaFatura(lancamentoDetalhe)
-          }
-        }}
-        onVisualizar={(lan) => {
-          if (lan) {
-            setLancamentoDetalhe(lan) // mantém o próprio sheet aberto como modo Visualizar
           }
         }}
         onEditar={() => {
