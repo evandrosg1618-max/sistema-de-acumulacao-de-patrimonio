@@ -896,73 +896,38 @@ export default function LancamentosPage() {
         } else {
           // Se for fixo com serie_id, chama alterarComEscopo do fixoService com todos os campos novos
           if (lancamentoAlvoEscopo?.serie_id) {
-            // Build 2 (recorrentes): 'apenas_este' é operação de lançamento ÚNICO —
-            // salvarUnificado naquele id apenas (sem regenerar série; idempotency_key
-            // evita que a materialização sobrescreva/recrie). 'este_e_proximos' e
-            // 'todos' usam a RPC alterar_fixo_escopo_rpc.
-            if (escopo === 'este') {
-              const patchUnico: Record<string, unknown> = {
-                id: lancamentoAlvoEscopo.id,
-                descricao: dadosEdicaoPendentes?.descricao ?? lancamentoAlvoEscopo.descricao,
+            // Build 2 (correção homologação): TODOS os escopos de recorrente usam a RPC
+            // alterar_fixo_escopo_rpc — inclusive 'este', que agora aceita troca de
+            // forma de pagamento (conta↔cartão) na ocorrência, com recálculo das
+            // faturas antiga/nova e eh_excecao=true. salvarUnificado no ramo 'este'
+            // foi removido: não aplicava meio/contas/cartão nem recalculava fatura.
+            const resFixo = await fixoService.alterarComEscopo(
+              lancamentoAlvoEscopo.id,
+              wsId,
+              escopo,
+              {
+                descricao: dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo.descricao,
                 valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
                 data: dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data,
-                categoria_id:
-                  dadosEdicaoPendentes?.categoria_id !== undefined
-                    ? dadosEdicaoPendentes.categoria_id
-                    : lancamentoAlvoEscopo.categoria_id,
-                subcategoria_id:
-                  dadosEdicaoPendentes?.subcategoria_id !== undefined
-                    ? dadosEdicaoPendentes.subcategoria_id
-                    : lancamentoAlvoEscopo.subcategoria_id,
-                observacao:
-                  dadosEdicaoPendentes?.observacao !== undefined
-                    ? dadosEdicaoPendentes.observacao
-                    : lancamentoAlvoEscopo.observacao,
-              }
-              // Build 2: remove objetos de join (não-colunares) antes do update na tabela
-              const {
-                categoria: _cat,
-                subcategoria: _sub,
-                conta_origem: _co,
-                conta_destino: _cd,
-                cartao: _cartao,
-                series_lancamentos: _serie,
-                ...alvoColunas
-              } = lancamentoAlvoEscopo as any
-              await lancamentoService.salvarUnificado(
-                {
-                  ...alvoColunas,
-                  ...patchUnico,
-                  workspace_id: wsId,
-                } as any,
-                user?.id,
-              )
+                categoria_id: dadosEdicaoPendentes?.categoria_id,
+                subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
+                observacao: dadosEdicaoPendentes?.observacao,
+                prazo: dadosEdicaoPendentes?.fixo?.prazo,
+                quantidade_total: dadosEdicaoPendentes?.fixo?.quantidade_total,
+                periodicidade: dadosEdicaoPendentes?.fixo?.periodicidade,
+                meio_pagamento_tipo: dadosEdicaoPendentes?.meio_pagamento_tipo,
+                conta_origem_id: dadosEdicaoPendentes?.conta_origem_id,
+                conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
+                cartao_id: dadosEdicaoPendentes?.cartao_id,
+                pago_primeira: Boolean(
+                  dadosEdicaoPendentes?.pago ?? dadosEdicaoPendentes?.status_pagamento === 'pago',
+                ),
+              },
+              user?.id,
+            )
+            if (escopo === 'este') {
               toast.success('Ocorrência alterada — somente esta data foi modificada.')
             } else {
-              const resFixo = await fixoService.alterarComEscopo(
-                lancamentoAlvoEscopo.id,
-                wsId,
-                escopo,
-                {
-                  descricao: dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo.descricao,
-                  valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
-                  data: dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data,
-                  categoria_id: dadosEdicaoPendentes?.categoria_id,
-                  subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
-                  observacao: dadosEdicaoPendentes?.observacao,
-                  prazo: dadosEdicaoPendentes?.fixo?.prazo,
-                  quantidade_total: dadosEdicaoPendentes?.fixo?.quantidade_total,
-                  periodicidade: dadosEdicaoPendentes?.fixo?.periodicidade,
-                  meio_pagamento_tipo: dadosEdicaoPendentes?.meio_pagamento_tipo,
-                  conta_origem_id: dadosEdicaoPendentes?.conta_origem_id,
-                  conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
-                  cartao_id: dadosEdicaoPendentes?.cartao_id,
-                  pago_primeira: Boolean(
-                    dadosEdicaoPendentes?.pago ?? dadosEdicaoPendentes?.status_pagamento === 'pago',
-                  ),
-                },
-                user?.id,
-              )
               toast.success(
                 `Série recorrente atualizada a partir de ${
                   dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data

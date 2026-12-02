@@ -20,14 +20,31 @@
 
 -- ============================================================
 -- 1) DROP dos overloads antigos de alterar_fixo_escopo_rpc
+--    Robusto: derruba QUALQUER overload que não seja a canônica da Build 2
+--    (marcadores: p_nova_conta_origem_id + p_nova_conta_destino_id +
+--    p_pago_primeira na lista de argumentos de identidade). Os overloads
+--    antigos (9–13 args) não os possuem; a canônica (18 args) sim.
 -- ============================================================
-DROP FUNCTION IF EXISTS public.alterar_fixo_escopo_rpc(
-  uuid, uuid, text, numeric, date, text, uuid, uuid, text, text, integer, text, text, uuid, uuid, uuid, uuid
-);
-
-DROP FUNCTION IF EXISTS public.alterar_fixo_escopo_rpc(
-  uuid, uuid, text, text, numeric, date, text, uuid, text, text, integer, uuid, uuid, text, uuid, uuid, uuid, boolean
-);
+DO $do$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT p.oid, pg_get_function_identity_arguments(p.oid) AS ident
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname = 'alterar_fixo_escopo_rpc'
+      AND p.prokind = 'f'
+  LOOP
+    IF position('p_nova_conta_origem_id' in r.ident) = 0
+       OR position('p_nova_conta_destino_id' in r.ident) = 0
+       OR position('p_pago_primeira' in r.ident) = 0 THEN
+      EXECUTE format('DROP FUNCTION public.alterar_fixo_escopo_rpc(%s)', r.ident);
+    END IF;
+  END LOOP;
+END
+$do$;
 
 -- ============================================================
 -- 2) EXCLUIR com escopo — limite inferior no trecho 'este_e_proximos'

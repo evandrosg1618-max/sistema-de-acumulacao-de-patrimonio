@@ -73,11 +73,13 @@ export function ModalEscolhaEscopoSerie({
   const isEditar = tipoAcao === 'editar'
   const isFixo = regime === 'fixo'
 
-  // Padrão continua 'todos' — comportamento anterior preservado
+  // Padrão: recorrentes (fixo) abrem em 'este' — opção "Todos" foi REMOVIDA das
+  // séries recorrentes (decisão do usuário). Parcelados continuam em 'todos'.
   const [escopoSelecionado, setEscopoSelecionado] = useState<EscopoSerie>('todos')
 
   useEffect(() => {
-    if (open) setEscopoSelecionado('todos')
+    if (open) setEscopoSelecionado(isFixo ? 'este' : 'todos')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const dataFormatada = formatarDataBR(dataEscolhida)
@@ -97,12 +99,9 @@ export function ModalEscolhaEscopoSerie({
         {
           valor: 'este_e_proximos',
           titulo: 'Este e os próximos',
-          descricao: `Aplica a partir de ${dataFormatada || 'esta data'}. Ocorrências anteriores permanecem.`,
-        },
-        {
-          valor: 'todos',
-          titulo: 'Todos',
-          descricao: 'Aplica em toda a série (todas as ocorrências).',
+          descricao: `Aplica/exclui a partir da ocorrência de ${
+            dataFormatada || 'esta data'
+          } em diante. Anteriores permanecem.`,
         },
       ]
     : []
