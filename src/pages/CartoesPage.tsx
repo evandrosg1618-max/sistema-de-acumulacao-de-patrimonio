@@ -683,12 +683,14 @@ export default function CartoesPage() {
     const regimeNovo = dados.regime || 'unico'
     const houveMudancaRegime = dados.id && regimeAnterior !== regimeNovo
 
-    // REQUISITO 4: Interceptar série fixa para escolha de escopo único "Todos" (sem mudança de regime)
+    // Build 2: Interceptar série fixa para escolha de escopo ("Apenas este" / "Este e os próximos" / "Todos")
     if (dados.id && !houveMudancaRegime && (lancamentoFaturaEmEdicao?.serie_id || dados.serie_id)) {
       setDadosEdicaoPendentes(dados)
       setLancamentoAlvoEscopo(lancamentoFaturaEmEdicao)
       setAcaoEscopo('editar')
       setModalLancamentoOpen(false)
+      setDataAlvoPagaEscopo(null)
+      setDatasPagasTrechoEscopo([])
 
       try {
         const infoStatus = await fixoService.obterStatusSerieFixa(dados.id, wsId)
@@ -699,6 +701,20 @@ export default function CartoesPage() {
       } catch (e) {
         console.warn('Erro ao obter status da série fixa na fatura:', e)
         setStatusSerieFixa({ temPagas: false, competenciasPagas: [] })
+      }
+
+      // Build 2: bloqueio de pagos do trecho (da data escolhida em diante)
+      try {
+        const bloqueio = await fixoService.calcularBloqueioPagosTrecho(
+          lancamentoFaturaEmEdicao || dados,
+          wsId,
+        )
+        setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
+        setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
+      } catch (e) {
+        console.warn('Erro ao calcular bloqueio de pagos da série na fatura:', e)
+        setDataAlvoPagaEscopo(null)
+        setDatasPagasTrechoEscopo([])
       }
 
       setModalEscopoOpen(true)
@@ -873,6 +889,16 @@ export default function CartoesPage() {
             temPagas: Boolean(infoStatus.tem_pagas),
             competenciasPagas: infoStatus.competencias_pagas || [],
           })
+          setDataAlvoPagaEscopo(null)
+          setDatasPagasTrechoEscopo([])
+          // Build 2: bloqueio de pagos do trecho (da data em diante) para exclusão
+          try {
+            const bloqueio = await fixoService.calcularBloqueioPagosTrecho(alvoParaExclusao, wsId)
+            setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
+            setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
+          } catch (e) {
+            console.warn('Erro ao calcular bloqueio de pagos da série na fatura:', e)
+          }
           setModalEscopoOpen(true)
           return
         }
@@ -996,7 +1022,7 @@ export default function CartoesPage() {
           const resFixo = await fixoService.alterarComEscopo(
             lancamentoAlvoEscopo.id,
             wsId,
-            'todos',
+            escopo,
             {
               descricao: dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo.descricao,
               valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
@@ -2305,6 +2331,8 @@ export default function CartoesPage() {
         temPagas={statusSerieFixa.temPagas}
         competenciasPagas={statusSerieFixa.competenciasPagas}
         dataEscolhida={dadosEdicaoPendentes?.data || lancamentoAlvoEscopo?.data}
+        dataAlvoPaga={dataAlvoPagaEscopo}
+        datasPagasTrecho={datasPagasTrechoEscopo}
         loading={processandoEscopo}
         onConfirmar={handleConfirmarEscopoFatura}
       />

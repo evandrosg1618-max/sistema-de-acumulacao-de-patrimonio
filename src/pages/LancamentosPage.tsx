@@ -530,7 +530,7 @@ export default function LancamentosPage() {
 
       // Build 2: bloqueio de pagos do TRECHO (da data escolhida em diante)
       try {
-        const bloqueio = await lancamentoService.calcularBloqueioPagosTrecho(
+        const bloqueio = await fixoService.calcularBloqueioPagosTrecho(
           lancamentoEmEdicao || dados,
           wsId,
         )
@@ -757,7 +757,7 @@ export default function LancamentosPage() {
           })
           // Build 2: bloqueio de pagos do TRECHO (da data em diante) para exclusão
           try {
-            const bloqueio = await lancamentoService.calcularBloqueioPagosTrecho(l, wsId)
+            const bloqueio = await fixoService.calcularBloqueioPagosTrecho(l, wsId)
             setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
             setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
           } catch (e) {
@@ -919,9 +919,19 @@ export default function LancamentosPage() {
                     ? dadosEdicaoPendentes.observacao
                     : lancamentoAlvoEscopo.observacao,
               }
+              // Build 2: remove objetos de join (não-colunares) antes do update na tabela
+              const {
+                categoria: _cat,
+                subcategoria: _sub,
+                conta_origem: _co,
+                conta_destino: _cd,
+                cartao: _cartao,
+                series_lancamentos: _serie,
+                ...alvoColunas
+              } = lancamentoAlvoEscopo as any
               await lancamentoService.salvarUnificado(
                 {
-                  ...(lancamentoAlvoEscopo as any),
+                  ...alvoColunas,
                   ...patchUnico,
                   workspace_id: wsId,
                 } as any,
