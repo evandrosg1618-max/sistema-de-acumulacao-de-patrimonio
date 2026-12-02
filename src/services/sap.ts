@@ -2286,9 +2286,82 @@ export const faturaService = {
     return total
   },
 
+  // 0.0.169 — OTIMIZAÇÃO: resumo da fatura em UMA chamada ao banco
+  // (public.resumo_fatura, SECURITY INVOKER, RLS aplicada), em vez das 6+
+  // consultas sequenciais do caminho antigo. A função RPC replica EXATAMENTE
+  // as regras deste service (P1 data original da compra, exclusão estrita de
+  // pais parcelados, C3 do recorrente, assinatura econômica, sort único,
+  // status dinâmico e exibição por UTC−4, saldo anterior transportado).
+  // Em erro, fatura inexistente ou forma inesperada → fallback para o caminho
+  // atual INTACTO (abaixo). Com forcarRecalculoTotal, usa direto o caminho
+  // antigo (comportamento idêntico ao de hoje). Nenhuma tela muda.
+  async getResumoFaturaCompetencia(
+    workspaceId: string,
+    cartaoId: string,
+    competencia: string,
+    forcarRecalculoTotal = false,
+  ): Promise<{
+    fatura: any
+    totalCompras: number
+    totalPago: number
+    saldoDevedor: number
+    status: 'aberta' | 'fechada' | 'paga' | 'pago_parcial'
+    statusExibicao: 'Aberta' | 'Fechada' | 'Paga' | 'Pago parcial'
+    isAtrasada: boolean
+    saldoAnteriorTransportado: number
+    totalComSaldoAnterior: number
+    somaFiltrada: number
+    somasPorClasse: { todas: number; avista: number; parceladas: number; fixos: number }
+    itens: any[]
+  }> {
+    if (!forcarRecalculoTotal) {
+      try {
+        const { data, error } = await db.rpc('resumo_fatura', {
+          p_workspace_id: workspaceId,
+          p_cartao_id: cartaoId,
+          p_competencia: competencia,
+        })
+        const r: any = data
+        if (!error && r && !r.erro && r.fatura && Array.isArray(r.itens)) {
+          const num = (v: any) => (v === null || v === undefined ? 0 : Number(v))
+          return {
+            fatura: r.fatura,
+            totalCompras: num(r.total_compras),
+            totalPago: num(r.total_pago),
+            saldoDevedor: num(r.saldo_devedor),
+            saldoAnteriorTransportado: num(r.saldo_anterior_transportado),
+            totalComSaldoAnterior: num(r.total_com_saldo_anterior),
+            status: r.status_dinamico,
+            statusExibicao: r.status_exibicao,
+            isAtrasada: !!r.is_atrasada,
+            somaFiltrada: num(r.soma_filtrada),
+            somasPorClasse: {
+              todas: num(r.somas_por_classe?.todas),
+              avista: num(r.somas_por_classe?.avista),
+              parceladas: num(r.somas_por_classe?.parceladas),
+              fixos: num(r.somas_por_classe?.fixos),
+            },
+            itens: r.itens,
+          }
+        }
+        if (error) console.warn('resumo_fatura RPC falhou, usando fallback:', error)
+        else console.warn('resumo_fatura RPC devolveu forma inesperada, usando fallback')
+      } catch (e) {
+        console.warn('resumo_fatura RPC indisponível, usando fallback:', e)
+      }
+    }
+    return this.getResumoFaturaCompetenciaFallback(
+      workspaceId,
+      cartaoId,
+      competencia,
+      forcarRecalculoTotal,
+    )
+  },
+
   // Retorna os dados calculados dinamicamente de uma fatura específica
   // (total de compras, pagamentos realizados, saldo devedor e lista de itens)
-  async getResumoFaturaCompetencia(
+  // Caminho original, mantido INTACTO como fallback da RPC única (0.0.169)
+  async getResumoFaturaCompetenciaFallback(
     workspaceId: string,
     cartaoId: string,
     competencia: string,
