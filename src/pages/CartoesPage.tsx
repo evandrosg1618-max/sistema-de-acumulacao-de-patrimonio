@@ -73,7 +73,7 @@ import { toast } from 'sonner'
 import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { useRef } from 'react'
-import { deslocarCompetencia, calcularFaixaPadrao } from '@/lib/historicoFaturas'
+import { deslocarCompetencia } from '@/lib/historicoFaturas'
 
 // P3/P2: filtro de classe (estrutura real, nunca texto da descrição) + ordem pela data ORIGINAL.
 // Aplicados sobre a coleção já unificada e pré-ordenada pelo service (padrão Data ↓).
@@ -124,8 +124,8 @@ export default function CartoesPage() {
   faturasMapRef.current = faturasMap
   // Item 2 (0.0.166): indicador de carregamento do histórico sob demanda
   const [carregandoHistorico, setCarregandoHistorico] = useState<Record<string, boolean>>({})
-  // Item 2 (0.0.166): 'padrao' = anterior + próxima; 'expandido' = 12 anteriores + 12 próximas
-  const [modoHistorico, setModoHistorico] = useState<'padrao' | 'expandido'>('padrao')
+  // (modoHistorico/setModoHistorico declarado UMA única vez no bloco de Gestão de
+  // faturas e competências, linha ~142 — a duplicata daqui foi removida p/ corrigir o build)
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingCartao, setEditingCartao] = useState<Cartao | null>(null)
@@ -136,10 +136,10 @@ export default function CartoesPage() {
   // P2/P3/P7: filtros da seção "Compras e Parcelas" preservados em memória durante operações
   const [filtroClasseFatura, setFiltroClasseFatura] = useState<FiltroClasseFatura>('todas')
   const [ordemItensFatura, setOrdemItensFatura] = useState<'desc' | 'asc'>('desc')
-  // C1 (v0.0.97): histórico navegável de Outras Competências — padrão atual ao abrir
-  // (a partir do mês anterior); 'todas' = sem recorte; N = N competências mais recentes
-  const [modoHistorico, setModoHistorico] = useState<'padrao' | 'todas' | number>('padrao')
-  const [compHistorico, setCompHistorico] = useState<string>('')
+  // Item 2 (0.0.166): modo de exibição do histórico de Outras Competências —
+  // 'padrao' = anterior + próxima da competência em exibição; 'expandido' = 12+12
+  // (definição movida para cá; a duplicata anterior foi removida para corrigir o build)
+  const [modoHistorico, setModoHistorico] = useState<'padrao' | 'expandido'>('padrao')
   // P5: conciliação da fatura (SAP × banco)
   const [modalConciliarOpen, setModalConciliarOpen] = useState(false)
   const [conciliarCartao, setConciliarCartao] = useState<Cartao | null>(null)
