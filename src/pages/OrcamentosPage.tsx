@@ -248,6 +248,27 @@ export default function OrcamentosPage() {
   }, [todasSubcategorias, filtroSubcatInput])
 
   // Gravação de limite (Card 7.5 - RPC atômica idempotente com anti duplo clique)
+  // Item A — preserva a posição de rolagem: captura o scroll antes de gravar e
+  // restaura após o carregarDados concluir (a lista remontada volta ao topo).
+  const scrollPosRef = useRef(0)
+
+  const capturarScroll = () => {
+    scrollPosRef.current = window.scrollY
+  }
+
+  const restaurarScrollAposCarregar = () => {
+    const alvo = scrollPosRef.current
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: alvo, behavior: 'instant' as ScrollBehavior })
+      // Segundo frame: cobre remontagens tardias da lista (images/dados).
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - alvo) > 2) {
+          window.scrollTo({ top: alvo, behavior: 'instant' as ScrollBehavior })
+        }
+      })
+    })
+  }
+
   const salvarLimiteSubcategoria = async (subcatId: string, valorStr: string) => {
     if (!wsId || isProcessing) return
 
@@ -259,6 +280,8 @@ export default function OrcamentosPage() {
     }
 
     setIsProcessing(true)
+    // Item A — captura a posição ANTES de gravar (a lista remonta do zero após o refetch)
+    capturarScroll()
     try {
       await orcamentoService.gravarLimiteSubcategoria({
         workspace_id: wsId,
@@ -271,6 +294,8 @@ export default function OrcamentosPage() {
       toast.success('Limite salvo com sucesso!')
       setEditingSubcatId(null)
       await carregarDados(false)
+      // Item A — devolve o usuário exatamente onde estava (subcategoria editada visível)
+      restaurarScrollAposCarregar()
     } catch (err: any) {
       toast.error(err?.message || 'Erro ao salvar limite: verifique a conexão e tente novamente.')
     } finally {
