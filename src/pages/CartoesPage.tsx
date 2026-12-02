@@ -190,6 +190,9 @@ export default function CartoesPage() {
     temPagas: boolean
     competenciasPagas: string[]
   }>({ temPagas: false, competenciasPagas: [] })
+  // Build 2 (recorrentes): bloqueio de pagos do trecho (da data escolhida em diante)
+  const [dataAlvoPagaEscopo, setDataAlvoPagaEscopo] = useState<boolean>(false)
+  const [datasPagasTrechoEscopo, setDatasPagasTrechoEscopo] = useState<string[]>([])
 
   // Competência selecionada para visualização detalhada em cada cartão
   const [competenciaFiltro, setCompetenciaFiltro] = useState<string>(() => {
@@ -689,9 +692,8 @@ export default function CartoesPage() {
       setLancamentoAlvoEscopo(lancamentoFaturaEmEdicao)
       setAcaoEscopo('editar')
       setModalLancamentoOpen(false)
-      setDataAlvoPagaEscopo(null)
+      setDataAlvoPagaEscopo(false)
       setDatasPagasTrechoEscopo([])
-
       try {
         const infoStatus = await fixoService.obterStatusSerieFixa(dados.id, wsId)
         setStatusSerieFixa({
@@ -713,7 +715,7 @@ export default function CartoesPage() {
         setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
       } catch (e) {
         console.warn('Erro ao calcular bloqueio de pagos da série na fatura:', e)
-        setDataAlvoPagaEscopo(null)
+        setDataAlvoPagaEscopo(false)
         setDatasPagasTrechoEscopo([])
       }
 
@@ -889,7 +891,7 @@ export default function CartoesPage() {
             temPagas: Boolean(infoStatus.tem_pagas),
             competenciasPagas: infoStatus.competencias_pagas || [],
           })
-          setDataAlvoPagaEscopo(null)
+          setDataAlvoPagaEscopo(false)
           setDatasPagasTrechoEscopo([])
           // Build 2: bloqueio de pagos do trecho (da data em diante) para exclusão
           try {
