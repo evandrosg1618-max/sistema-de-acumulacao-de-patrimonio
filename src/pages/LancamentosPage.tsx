@@ -20,7 +20,6 @@ import {
   Wallet,
   Banknote,
   Search,
-  MoreVertical,
   Scale,
   Calendar as CalendarIcon,
   ArrowUpDown,
@@ -34,6 +33,7 @@ import {
   ChevronRight,
   ChevronDown,
   X,
+  MoreVertical,
 } from 'lucide-react'
 import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -108,13 +108,6 @@ export default function LancamentosPage() {
   // M2/M3 (mobile): lançamento aberto no bottom sheet de detalhes — null = fechado
   const [lancamentoDetalhe, setLancamentoDetalhe] = useState<Lancamento | null>(null)
 
-  // Item 3 (Build 1): contas exibidas no card "Saldos Disponíveis" — null = TODAS (padrão).
-  // Visualização SOMENTE: nada muda na engenharia de saldos/extratos/lançamentos.
-  const [contasVisiveisIds, setContasVisiveisIds] = useState<string[] | null>(null)
-  const [popoverContasOpen, setPopoverContasOpen] = useState(false)
-  const chaveContasVisiveis =
-    wsId && user?.id ? `sap_lancamentos_contas_visiveis:${user.id}:${wsId}` : ''
-
   // BUILD 5 (SAP-5 BLOCO 2): Seletor de Modo de Visualização (padrão: Competência Integral)
   const [modoVisualizacao, setModoVisualizacao] = useState<ModoVisualizacao>('competencia_integral')
   const [modalModoVisualizacaoOpen, setModalModoVisualizacaoOpen] = useState(false)
@@ -175,6 +168,13 @@ export default function LancamentosPage() {
 
   const wsId =
     currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
+
+  // Item 3 (Build 1): contas exibidas no card "Saldos Disponíveis" — null = TODAS (padrão).
+  // Visualização SOMENTE: nada muda na engenharia de saldos/extratos/lançamentos.
+  const [contasVisiveisIds, setContasVisiveisIds] = useState<string[] | null>(null)
+  const [popoverContasOpen, setPopoverContasOpen] = useState(false)
+  const chaveContasVisiveis =
+    wsId && user?.id ? `sap_lancamentos_contas_visiveis:${user.id}:${wsId}` : ''
 
   // Item 1 (Build 1): as setas deslocam o período CONFORME O TIPO DE FILTRO ATUAL:
   //   hoje        → ±1 dia (dataInicio = dataFim = novo dia)
@@ -1455,8 +1455,7 @@ export default function LancamentosPage() {
                   </div>
                   <div className="py-2 space-y-0.5 max-h-56 overflow-y-auto">
                     {contas.map((c) => {
-                      const marcada =
-                        contasVisiveisIds === null || contasVisiveisIds.includes(c.id)
+                      const marcada = contasVisiveisIds === null || contasVisiveisIds.includes(c.id)
                       return (
                         <label
                           key={c.id}
@@ -1498,47 +1497,49 @@ export default function LancamentosPage() {
           {/* Corpo do card: apenas as contas marcadas no seletor (Item 3); sem nenhuma
               marcada, exibe somente o título + botão Contas. */}
           {contasExibidas.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {contasExibidas.map((c) => {
-              const isNegativo = (c.saldo_atual || 0) < 0
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => abrirDetalhesConta(c)}
-                  className="p-2 px-3 rounded-xl border border-slate-200/90 bg-slate-50/60 hover:bg-white hover:border-emerald-300 hover:shadow-2xs transition text-left flex items-center justify-between gap-2.5 group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[10px] shrink-0 shadow-2xs"
-                      style={{ backgroundColor: c.cor || '#10B981' }}
-                    >
-                      <Wallet className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0 leading-tight">
-                      <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-700 transition">
-                        {c.nome}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {contasExibidas.map((c) => {
+                const isNegativo = (c.saldo_atual || 0) < 0
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => abrirDetalhesConta(c)}
+                    className="p-2 px-3 rounded-xl border border-slate-200/90 bg-slate-50/60 hover:bg-white hover:border-emerald-300 hover:shadow-2xs transition text-left flex items-center justify-between gap-2.5 group"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[10px] shrink-0 shadow-2xs"
+                        style={{ backgroundColor: c.cor || '#10B981' }}
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
                       </div>
-                      <div className="text-[9px] text-slate-400 uppercase font-medium truncate">
-                        {c.tipo || 'Conta'}
+                      <div className="min-w-0 leading-tight">
+                        <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-700 transition">
+                          {c.nome}
+                        </div>
+                        <div className="text-[9px] text-slate-400 uppercase font-medium truncate">
+                          {c.tipo || 'Conta'}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="text-right shrink-0 leading-tight">
-                    <div
-                      className={`text-xs font-bold ${
-                        isNegativo ? 'text-rose-600' : 'text-blue-600'
-                      }`}
-                    >
-                      {formatMoneyBRL(c.saldo_atual)}
+                    <div className="text-right shrink-0 leading-tight">
+                      <div
+                        className={`text-xs font-bold ${
+                          isNegativo ? 'text-rose-600' : 'text-blue-600'
+                        }`}
+                      >
+                        {formatMoneyBRL(c.saldo_atual)}
+                      </div>
+                      <span className="text-[8px] text-slate-400 block font-normal">
+                        Saldo atual
+                      </span>
                     </div>
-                    <span className="text-[8px] text-slate-400 block font-normal">Saldo atual</span>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
+                  </button>
+                )
+              })}
+            </div>
           )}
         </div>
       )}
@@ -1729,9 +1730,10 @@ export default function LancamentosPage() {
               <span>
                 {filtroSubcategoria !== 'todas'
                   ? `Subcat: ${
-                      ((categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias || []).find(
-                        (s: any) => s.id === filtroSubcategoria,
-                      )?.nome || ''
+                      (
+                        (categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias ||
+                        []
+                      ).find((s: any) => s.id === filtroSubcategoria)?.nome || ''
                     }`
                   : filtroCategoria === 'todas'
                     ? 'Subcategorias (escolha uma categoria)'
@@ -2324,64 +2326,13 @@ export default function LancamentosPage() {
                             </button>
                           )}
                         </div>
-
-                        {/* 5ª COLUNA: 3 pontinhos com opção "Fatura" para cartão (C.2) —
-                            M1: SEM coluna ⋮ no mobile; as ações migram para o bottom sheet
-                            (SheetDetalheLancamento), que reutiliza exatamente estas funções. */}
-                        <div className="hidden sm:flex items-center justify-center w-8 shrink-0">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 w-7 p-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
-                              >
-                                <MoreVertical className="w-3.5 h-3.5" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent
-                              align="end"
-                              className="w-48 text-xs bg-white border-slate-200 text-slate-900 shadow-md"
-                            >
-                              {ehCartao && (
-                                <>
-                                  <DropdownMenuItem
-                                    onClick={() => handleIrParaFatura()}
-                                    className="cursor-pointer text-slate-900 font-medium hover:bg-indigo-50 hover:text-indigo-900"
-                                  >
-                                    <Receipt className="w-3.5 h-3.5 mr-2 text-indigo-600" />
-                                    <span>Fatura</span>
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                </>
-                              )}
-
-                              <DropdownMenuItem
-                                onClick={() => abrirEdicaoLancamento(l)}
-                                className="cursor-pointer text-slate-900 font-medium hover:bg-slate-100"
-                              >
-                                <Edit2 className="w-3.5 h-3.5 mr-2 text-slate-800" />
-                                <span className="text-slate-900">Editar</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                disabled={isProcessing}
-                                onClick={() => handleExcluirLancamento(l)}
-                                className="cursor-pointer text-rose-600 font-medium focus:text-rose-600 hover:bg-rose-50"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 mr-2 text-rose-600" />
-                                <span>Excluir</span>
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
                       </div>
                     )
                   })}
                 </div>
               </div>
             )
-          })}
+          })
         )}
       </div>
       {/* Fim da listagem */}
