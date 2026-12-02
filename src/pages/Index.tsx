@@ -146,8 +146,13 @@ export default function Index() {
   const [dadosEdicaoPendentes, setDadosEdicaoPendentes] = useState<any>(null)
   const [processandoEscopo, setProcessandoEscopo] = useState(false)
   // Build 2: bloqueio de pagos do trecho (da data escolhida em diante)
-  const [dataAlvoPagaEscopo, setDataAlvoPagaEscopo] = useState<string | null>(null)
+  const [dataAlvoPagaEscopo, setDataAlvoPagaEscopo] = useState<boolean>(false)
   const [datasPagasTrechoEscopo, setDatasPagasTrechoEscopo] = useState<string[]>([])
+  // Status da série fixa do item em escopo (temPagas/competenciasPagas do modal)
+  const [statusSerieFixa, setStatusSerieFixa] = useState<{
+    temPagas: boolean
+    competenciasPagas: string[]
+  }>({ temPagas: false, competenciasPagas: [] })
 
   // Modal Aviso Bloqueio Fatura Paga (persistente, fecha somente no botão X)
   const [bloqueioFaturaInfo, setBloqueioFaturaInfo] = useState<InfoBloqueioFatura | null>(null)
@@ -383,6 +388,53 @@ export default function Index() {
 
   const handleSalvarLancamentoFatura = async (dados: any) => {
     if (!wsId) return
+
+    // Build 2 (recorrentes): edição de série RECORRENTE (fixa) intercepta o save e
+    // abre o ModalEscolhaEscopoSerie — mesmo padrão de LancamentosPage. Parceladas
+    // e mudança de regime seguem o fluxo atual.
+    const regimeAnteriorFatura = lancamentoFaturaEmEdicao?.regime || 'unico'
+    const regimeNovoFatura = dados.regime || 'unico'
+    const houveMudancaRegimeFatura = Boolean(dados.id) && regimeAnteriorFatura !== regimeNovoFatura
+    if (
+      dados.id &&
+      !houveMudancaRegimeFatura &&
+      (lancamentoFaturaEmEdicao?.serie_id || dados.serie_id)
+    ) {
+      setDadosEdicaoPendentes(dados)
+      setLancamentoAlvoEscopo(lancamentoFaturaEmEdicao)
+      setAcaoEscopo('editar')
+      setModalLancamentoFaturaOpen(false)
+
+      // Status de pagas da série (props temPagas/competenciasPagas do modal)
+      try {
+        const infoStatus = await fixoService.obterStatusSerieFixa(dados.id, wsId)
+        setStatusSerieFixa({
+          temPagas: Boolean(infoStatus.tem_pagas),
+          competenciasPagas: infoStatus.competencias_pagas || [],
+        })
+      } catch (e) {
+        console.warn('Erro ao obter status da série fixa:', e)
+        setStatusSerieFixa({ temPagas: false, competenciasPagas: [] })
+      }
+
+      // Bloqueio de pagos do TRECHO (da data escolhida em diante)
+      try {
+        const bloqueio = await fixoService.calcularBloqueioPagosTrecho(
+          lancamentoFaturaEmEdicao || dados,
+          wsId,
+        )
+        setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
+        setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
+      } catch (e) {
+        console.warn('Erro ao calcular bloqueio de pagos do trecho:', e)
+        setDataAlvoPagaEscopo(false)
+        setDatasPagasTrechoEscopo([])
+      }
+
+      setModalEscopoOpen(true)
+      return
+    }
+
     // Revalidação de fatura paga
     if (dados.cartao_id && dados.data) {
       const cartaoObj = cartoes.find((c) => c.id === dados.cartao_id)
@@ -502,6 +554,35 @@ export default function Index() {
         if (pai) alvoParaExclusao = pai
       } catch (err) {
         console.warn('Erro ao obter original:', err)
+      }
+    }
+
+    // Build 2 (recorrentes): série fixa => ModalEscolhaEscopoSerie com bloqueio de
+    // pagos do trecho. Órfãos (sem série existente) seguem o fluxo atual.
+    if (alvoParaExclusao?.serie_id) {
+      try {
+        const infoStatus = await fixoService.obterStatusSerieFixa(alvoParaExclusao.id, wsId)
+        if (infoStatus.encontrado && infoStatus.serie_id) {
+          setLancamentoAlvoEscopo(alvoParaExclusao)
+          setAcaoEscopo('excluir')
+          setStatusSerieFixa({
+            temPagas: Boolean(infoStatus.tem_pagas),
+            competenciasPagas: infoStatus.competencias_pagas || [],
+          })
+          try {
+            const bloqueio = await fixoService.calcularBloqueioPagosTrecho(alvoParaExclusao, wsId)
+            setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
+            setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
+          } catch (e) {
+            console.warn('Erro ao calcular bloqueio de pagos do trecho:', e)
+            setDataAlvoPagaEscopo(false)
+            setDatasPagasTrechoEscopo([])
+          }
+          setModalEscopoOpen(true)
+          return
+        }
+      } catch (e) {
+        console.warn('Erro ao obter status da série fixa:', e)
       }
     }
 
@@ -637,6 +718,160 @@ export default function Index() {
     } finally {
       setSalvandoCarteira(false)
     }
+  }
+
+  // Build 2 (recorrentes): confirmação do ModalEscolhaEscopoSerie — mesmo roteamento
+  // de LancamentosPage.handleConfirmarEscopo.
+  const handleConfirmarEscopo = async (escopo: EscopoSerie) => {
+    if (!wsId || !lancamentoAlvoEscopo) return
+    setProcessandoEscopo(true)
+    await runWithLock(async () => {
+      try {
+        if (acaoEscopo === 'excluir') {
+          if (lancamentoAlvoEscopo?.serie_id) {
+            const resFixo = await fixoService.excluirFixoComEscopo(
+              lancamentoAlvoEscopo.id,
+              wsId,
+              escopo,
+              user?.id,
+            )
+            toast.success(
+              `${resFixo.excluidos || 1} lançamento(s) recorrente(s) excluído(s). ${
+                resFixo.faturas_recalculadas && resFixo.faturas_recalculadas.length > 0
+                  ? `Faturas recalculadas: ${resFixo.faturas_recalculadas.join(', ')}`
+                  : ''
+              }`,
+            )
+          } else {
+            const res = await lancamentoService.deleteComEscopo(
+              lancamentoAlvoEscopo.id,
+              wsId,
+              escopo,
+              user?.id,
+            )
+            toast.success(
+              `${res.excluidos} lançamento(s) excluído(s). ${
+                res.faturasRecalculadas.length > 0
+                  ? `Faturas recalculadas: ${res.faturasRecalculadas.join(', ')}`
+                  : ''
+              }`,
+            )
+          }
+        } else {
+          if (lancamentoAlvoEscopo?.serie_id) {
+            // Build 2: 'este' = operação de lançamento ÚNICO — salvarUnificado naquele
+            // id apenas (idempotency_key evita rematerialização da série).
+            // 'este_e_proximos' e 'todos' usam a RPC alterar_fixo_escopo_rpc.
+            if (escopo === 'este') {
+              const patchUnico: Record<string, unknown> = {
+                id: lancamentoAlvoEscopo.id,
+                descricao: dadosEdicaoPendentes?.descricao ?? lancamentoAlvoEscopo.descricao,
+                valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
+                data: dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data,
+                categoria_id:
+                  dadosEdicaoPendentes?.categoria_id !== undefined
+                    ? dadosEdicaoPendentes.categoria_id
+                    : lancamentoAlvoEscopo.categoria_id,
+                subcategoria_id:
+                  dadosEdicaoPendentes?.subcategoria_id !== undefined
+                    ? dadosEdicaoPendentes.subcategoria_id
+                    : lancamentoAlvoEscopo.subcategoria_id,
+                observacao:
+                  dadosEdicaoPendentes?.observacao !== undefined
+                    ? dadosEdicaoPendentes.observacao
+                    : lancamentoAlvoEscopo.observacao,
+              }
+              // Remove objetos de join (não-colunares) antes do update na tabela
+              const {
+                categoria: _cat,
+                subcategoria: _sub,
+                conta_origem: _co,
+                conta_destino: _cd,
+                cartao: _cartao,
+                series_lancamentos: _serie,
+                ...alvoColunas
+              } = lancamentoAlvoEscopo as any
+              await lancamentoService.salvarUnificado(
+                {
+                  ...alvoColunas,
+                  ...patchUnico,
+                  workspace_id: wsId,
+                } as any,
+                user?.id,
+              )
+              toast.success('Ocorrência alterada — somente esta data foi modificada.')
+            } else {
+              const resFixo = await fixoService.alterarComEscopo(
+                lancamentoAlvoEscopo.id,
+                wsId,
+                escopo,
+                {
+                  descricao: dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo.descricao,
+                  valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
+                  data: dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data,
+                  categoria_id: dadosEdicaoPendentes?.categoria_id,
+                  subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
+                  observacao: dadosEdicaoPendentes?.observacao,
+                  prazo: dadosEdicaoPendentes?.fixo?.prazo,
+                  quantidade_total: dadosEdicaoPendentes?.fixo?.quantidade_total,
+                  periodicidade: dadosEdicaoPendentes?.fixo?.periodicidade,
+                  meio_pagamento_tipo: dadosEdicaoPendentes?.meio_pagamento_tipo,
+                  conta_origem_id: dadosEdicaoPendentes?.conta_origem_id,
+                  conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
+                  cartao_id: dadosEdicaoPendentes?.cartao_id,
+                  pago_primeira: Boolean(
+                    dadosEdicaoPendentes?.pago ?? dadosEdicaoPendentes?.status_pagamento === 'pago',
+                  ),
+                },
+                user?.id,
+              )
+              toast.success(
+                `Série recorrente atualizada a partir de ${
+                  dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data
+                }: ${resFixo.alterados || 0} ocorrência(s) afetada(s). ${
+                  resFixo.faturas_recalculadas && resFixo.faturas_recalculadas.length > 0
+                    ? `Faturas: ${resFixo.faturas_recalculadas.join(', ')}`
+                    : ''
+                }`,
+              )
+            }
+          } else {
+            const res = await lancamentoService.updateComEscopo(
+              lancamentoAlvoEscopo.id,
+              wsId,
+              escopo,
+              {
+                descricao: dadosEdicaoPendentes?.descricao,
+                valor: dadosEdicaoPendentes?.valor,
+                data: dadosEdicaoPendentes?.data,
+                categoria_id: dadosEdicaoPendentes?.categoria_id,
+                subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
+                observacao: dadosEdicaoPendentes?.observacao,
+              },
+              user?.id,
+            )
+            toast.success(
+              `${res.alterados} lançamento(s) atualizado(s). ${
+                res.faturasRecalculadas.length > 0
+                  ? `Faturas recalculadas: ${res.faturasRecalculadas.join(', ')}`
+                  : ''
+              }`,
+            )
+          }
+        }
+        setModalEscopoOpen(false)
+        setLancamentoAlvoEscopo(null)
+        setDadosEdicaoPendentes(null)
+        await carregarDashboard()
+      } catch (err: any) {
+        toast.error(
+          'Não foi possível concluir a ação — ' +
+            (err.message || 'verifique e tente novamente; se persistir, atualize a página.'),
+        )
+      } finally {
+        setProcessandoEscopo(false)
+      }
+    }, 'Processando alteração da série no banco...')
   }
 
   // Abrir Modal Completo da Build 2
@@ -1808,6 +2043,30 @@ export default function Index() {
           setModalLancamentoFaturaOpen(false)
           setCentralAjustesOpen(true)
         }}
+      />
+
+      {/* BUILD 2 — MODAL DE ESCOLHA DE ESCOPO DA SÉRIE RECORRENTE */}
+      <ModalEscolhaEscopoSerie
+        open={modalEscopoOpen}
+        onOpenChange={(aberto) => {
+          if (!aberto) {
+            setModalEscopoOpen(false)
+            setLancamentoAlvoEscopo(null)
+            setDadosEdicaoPendentes(null)
+          }
+        }}
+        tipoAcao={acaoEscopo}
+        regime={lancamentoAlvoEscopo?.serie_id ? 'fixo' : 'parcelado'}
+        descricaoLancamento={dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo?.descricao}
+        numeroParcela={lancamentoAlvoEscopo?.numero_parcela}
+        totalParcelas={lancamentoAlvoEscopo?.total_parcelas}
+        temPagas={statusSerieFixa.temPagas}
+        competenciasPagas={statusSerieFixa.competenciasPagas}
+        dataEscolhida={dadosEdicaoPendentes?.data || lancamentoAlvoEscopo?.data}
+        dataAlvoPaga={dataAlvoPagaEscopo}
+        datasPagasTrecho={datasPagasTrechoEscopo}
+        loading={processandoEscopo}
+        onConfirmar={handleConfirmarEscopo}
       />
 
       {/* MODAL DE AVISO DE BLOQUEIO POR FATURA PAGA (FECHA APENAS COM BOTÃO X) */}
