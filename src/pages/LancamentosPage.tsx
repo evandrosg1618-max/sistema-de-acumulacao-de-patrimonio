@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import {
@@ -21,8 +21,6 @@ import {
   Banknote,
   Search,
   MoreVertical,
-  Edit2,
-  Trash2,
   Scale,
   Calendar as CalendarIcon,
   ArrowUpDown,
@@ -36,10 +34,10 @@ import {
   ChevronRight,
   ChevronDown,
   X,
-  Receipt,
 } from 'lucide-react'
 import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Calendar } from '@/components/ui/calendar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -99,6 +97,8 @@ export default function LancamentosPage() {
   const [filtroConta, setFiltroConta] = useState<string>('todas')
   const [filtroCartao, setFiltroCartao] = useState<string>('todos')
   const [filtroCategoria, setFiltroCategoria] = useState<string>('todas')
+  const [filtroSubcategoria, setFiltroSubcategoria] = useState<string>('todas')
+  const [filtroRegime, setFiltroRegime] = useState<string>('todos')
   const [filtroStatus, setFiltroStatus] = useState<string>('todos')
   const [busca, setBusca] = useState('')
   const [mostrarBusca, setMostrarBusca] = useState(false)
@@ -107,6 +107,13 @@ export default function LancamentosPage() {
   const [calendarioPopoverOpen, setCalendarioPopoverOpen] = useState(false)
   // M2/M3 (mobile): lançamento aberto no bottom sheet de detalhes — null = fechado
   const [lancamentoDetalhe, setLancamentoDetalhe] = useState<Lancamento | null>(null)
+
+  // Item 3 (Build 1): contas exibidas no card "Saldos Disponíveis" — null = TODAS (padrão).
+  // Visualização SOMENTE: nada muda na engenharia de saldos/extratos/lançamentos.
+  const [contasVisiveisIds, setContasVisiveisIds] = useState<string[] | null>(null)
+  const [popoverContasOpen, setPopoverContasOpen] = useState(false)
+  const chaveContasVisiveis =
+    wsId && user?.id ? `sap_lancamentos_contas_visiveis:${user.id}:${wsId}` : ''
 
   // BUILD 5 (SAP-5 BLOCO 2): Seletor de Modo de Visualização (padrão: Competência Integral)
   const [modoVisualizacao, setModoVisualizacao] = useState<ModoVisualizacao>('competencia_integral')
@@ -169,7 +176,55 @@ export default function LancamentosPage() {
   const wsId =
     currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
 
+  // Item 1 (Build 1): as setas deslocam o período CONFORME O TIPO DE FILTRO ATUAL:
+  //   hoje        → ±1 dia (dataInicio = dataFim = novo dia)
+  //   esta_semana → ±7 dias no intervalo (domingo como 1º dia, como em aplicarFiltroRapido)
+  //   periodo     → desloca AMBAS as datas pelo tamanho do intervalo (fim − inicio + 1)
+  //   mes         → comportamento atual (±1 mês em anoMes, com virada de ano)
+  const isoDeData = (dt: Date) =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+
   const navegarMes = (direcao: number) => {
+    if (filtroPeriodoTipo === 'hoje') {
+      if (!dataInicio) return
+      const [y, m, d] = dataInicio.split('-').map(Number)
+      const dt = new Date(y, m - 1, d + direcao)
+      const iso = isoDeData(dt)
+      setDataInicio(iso)
+      setDataFim(iso)
+      return
+    }
+    if (filtroPeriodoTipo === 'esta_semana') {
+      const iniStr =
+        dataInicio ||
+        (() => {
+          const hoje = new Date()
+          const primeiro = new Date(hoje)
+          primeiro.setDate(hoje.getDate() - hoje.getDay())
+          return isoDeData(primeiro)
+        })()
+      const [y, m, d] = iniStr.split('-').map(Number)
+      const novoInicio = new Date(y, m - 1, d + direcao * 7)
+      const novoFim = new Date(novoInicio)
+      novoFim.setDate(novoInicio.getDate() + 6)
+      setDataInicio(isoDeData(novoInicio))
+      setDataFim(isoDeData(novoFim))
+      return
+    }
+    if (filtroPeriodoTipo === 'periodo') {
+      if (!dataInicio || !dataFim) return
+      const [ya, ma, da] = dataInicio.split('-').map(Number)
+      const [yb, mb, db] = dataFim.split('-').map(Number)
+      const dias = Math.round((Date.UTC(yb, mb - 1, db) - Date.UTC(ya, ma - 1, da)) / 86400000) + 1
+      const desloca = (isoStr: string) => {
+        const [y, m, d] = isoStr.split('-').map(Number)
+        return isoDeData(new Date(y, m - 1, d + direcao * dias))
+      }
+      setDataInicio(desloca(dataInicio))
+      setDataFim(desloca(dataFim))
+      return
+    }
+    // 'mes' / 'este_mes': desloca o mês de referência (virada de ano inclusa)
     const [a, m] = anoMes.split('-').map(Number)
     const d = new Date(a, m - 1 + direcao, 1)
     const novoAno = d.getFullYear()
@@ -299,6 +354,17 @@ export default function LancamentosPage() {
     filtroStatus,
     busca,
   ])
+
+  // Item 3 (Build 1): carrega a escolha persistida de contas exibidas (por usuário/workspace)
+  useEffect(() => {
+    if (!chaveContasVisiveis) return
+    try {
+      const salvo = localStorage.getItem(chaveContasVisiveis)
+      setContasVisiveisIds(salvo ? (JSON.parse(salvo) as string[]) : null)
+    } catch {
+      setContasVisiveisIds(null)
+    }
+  }, [chaveContasVisiveis])
 
   // Estado para Visualização de Lançamentos Vinculados a uma Conta específica (Extrato da Conta)
   const [contaDetalhesModal, setContaDetalhesModal] = useState<Conta | null>(null)
@@ -928,6 +994,65 @@ export default function LancamentosPage() {
     }
   }
 
+  // Item 4 (Build 1): filtros Subcategoria e Regime aplicados sobre a coleção já
+  // normalizada pelo service. Fonte da verdade do regime = l.estrutura ('fixo' |
+  // 'pai_parcelado' | 'unico') — NUNCA inferir por quantidade/total_parcelas (R1/R2).
+  const lancamentosExibidos = useMemo(() => {
+    return lancamentos.filter((l: any) => {
+      if (filtroSubcategoria !== 'todas' && l.subcategoria_id !== filtroSubcategoria) return false
+      if (filtroRegime !== 'todos') {
+        const est =
+          l.estrutura ||
+          (String(l.regime || '') === 'parcelado'
+            ? 'pai_parcelado'
+            : String(l.regime || '') === 'fixo'
+              ? 'fixo'
+              : 'unico')
+        if (est !== filtroRegime) return false
+      }
+      return true
+    })
+  }, [lancamentos, filtroSubcategoria, filtroRegime])
+
+  // Item 5 (Build 1): soma sobre EXATAMENTE a lista exibida após todos os filtros
+  // (entradas = receitas, saídas = despesas; transferências e ajustes são neutros ao resultado)
+  const somaEntradasFiltradas = lancamentosExibidos
+    .filter((l) => l.tipo === 'receita')
+    .reduce((acc, l) => acc + Number(l.valor || 0), 0)
+  const somaSaidasFiltradas = lancamentosExibidos
+    .filter((l) => l.tipo === 'despesa')
+    .reduce((acc, l) => acc + Number(l.valor || 0), 0)
+  const somaResultadoFiltrado = somaEntradasFiltradas - somaSaidasFiltradas
+
+  // Item 3 (Build 1): contas marcadas para exibição (padrão: todas)
+  const contasExibidas =
+    contasVisiveisIds === null ? contas : contas.filter((c) => contasVisiveisIds.includes(c.id))
+
+  const alternarContaVisivel = (contaId: string) => {
+    const base = contasVisiveisIds === null ? contas.map((c) => c.id) : contasVisiveisIds
+    const novos = base.includes(contaId) ? base.filter((id) => id !== contaId) : [...base, contaId]
+    setContasVisiveisIds(novos)
+    if (chaveContasVisiveis) {
+      try {
+        localStorage.setItem(chaveContasVisiveis, JSON.stringify(novos))
+      } catch {
+        /* persistência é best-effort */
+      }
+    }
+  }
+
+  const marcarTodasContas = (marcar: boolean) => {
+    setContasVisiveisIds(marcar ? null : [])
+    if (chaveContasVisiveis) {
+      try {
+        if (marcar) localStorage.removeItem(chaveContasVisiveis)
+        else localStorage.setItem(chaveContasVisiveis, '[]')
+      } catch {
+        /* persistência é best-effort */
+      }
+    }
+  }
+
   // Totais do Período: derivam estritamente dos lançamentos PAGOS do período (Passo 1.1 e testes 9, 11, 12, 15, 18, 20)
   // Transferências têm impacto zero no resultado mês (liquidez neutra)
   const totalReceitas = lancamentos
@@ -954,7 +1079,7 @@ export default function LancamentosPage() {
   // REQUISITO: A lista de Lançamentos Financeiros deve exibir SOMENTE lançamentos (SEM faturas)
   // 1. Agrupar datas presentes em lançamentos normais
   const todasDatasSet = new Set<string>()
-  lancamentos.forEach((l) => {
+  lancamentosExibidos.forEach((l) => {
     if (l.data) todasDatasSet.add(l.data)
   })
 
@@ -995,7 +1120,7 @@ export default function LancamentosPage() {
             size="icon"
             onClick={() => navegarMes(-1)}
             className="h-8 w-8 text-slate-700 hover:bg-slate-100 rounded-lg"
-            title="Mês anterior"
+            title="Período anterior"
           >
             <ChevronLeft className="w-4 h-4" />
           </Button>
@@ -1011,10 +1136,8 @@ export default function LancamentosPage() {
                   {filtroPeriodoTipo === 'mes'
                     ? formatAnoMesPT(anoMes)
                     : filtroPeriodoTipo === 'hoje'
-                      ? 'Hoje'
-                      : filtroPeriodoTipo === 'esta_semana'
-                        ? 'Esta Semana'
-                        : `${dataInicio.split('-').reverse().join('/')} até ${dataFim.split('-').reverse().join('/')}`}
+                      ? (dataInicio || '').split('-').reverse().join('/')
+                      : `${(dataInicio || '').split('-').reverse().join('/')} até ${(dataFim || '').split('-').reverse().join('/')}`}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
@@ -1115,7 +1238,7 @@ export default function LancamentosPage() {
             size="icon"
             onClick={() => navegarMes(1)}
             className="h-8 w-8 text-slate-700 hover:bg-slate-100 rounded-lg"
-            title="Próximo mês"
+            title="Próximo período"
           >
             <ChevronRight className="w-4 h-4" />
           </Button>
@@ -1307,14 +1430,76 @@ export default function LancamentosPage() {
                 Saldos Disponíveis
               </h2>
             </div>
-            <span className="text-[10px] text-slate-400">
-              Clique em uma conta para ver o extrato detalhado
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[10px] text-slate-400 hidden sm:inline">
+                Clique em uma conta para ver o extrato detalhado
+              </span>
+              {/* Item 3 (Build 1): seletor de contas exibidas — persistente, visualização apenas */}
+              <Popover open={popoverContasOpen} onOpenChange={setPopoverContasOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-[11px] rounded-lg border-slate-200 text-slate-600 hover:bg-slate-50 px-2 shrink-0"
+                    aria-label="Escolher contas exibidas no card"
+                  >
+                    Contas
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  className="w-64 p-3 bg-white border-slate-200 shadow-lg"
+                >
+                  <div className="text-xs font-bold text-slate-700 pb-2 border-b border-slate-100">
+                    Contas exibidas no card
+                  </div>
+                  <div className="py-2 space-y-0.5 max-h-56 overflow-y-auto">
+                    {contas.map((c) => {
+                      const marcada =
+                        contasVisiveisIds === null || contasVisiveisIds.includes(c.id)
+                      return (
+                        <label
+                          key={c.id}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1.5 px-1 rounded-lg hover:bg-slate-50"
+                        >
+                          <Checkbox
+                            checked={marcada}
+                            onCheckedChange={() => alternarContaVisivel(c.id)}
+                            aria-label={`Exibir conta ${c.nome}`}
+                          />
+                          <span className="truncate">{c.nome}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-[11px] text-slate-600"
+                      onClick={() => marcarTodasContas(true)}
+                    >
+                      Marcar todas
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-[11px] text-slate-600"
+                      onClick={() => marcarTodasContas(false)}
+                    >
+                      Desmarcar todas
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
           </div>
 
-          {/* Corpo do card: altura compacta nivelada à altura do ícone */}
+          {/* Corpo do card: apenas as contas marcadas no seletor (Item 3); sem nenhuma
+              marcada, exibe somente o título + botão Contas. */}
+          {contasExibidas.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {contas.map((c) => {
+            {contasExibidas.map((c) => {
               const isNegativo = (c.saldo_atual || 0) < 0
               return (
                 <button
@@ -1354,6 +1539,7 @@ export default function LancamentosPage() {
               )
             })}
           </div>
+          )}
         </div>
       )}
 
@@ -1500,7 +1686,13 @@ export default function LancamentosPage() {
 
         {/* Filtro: Categorias */}
         <div className="shrink-0">
-          <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
+          <Select
+            value={filtroCategoria}
+            onValueChange={(val) => {
+              setFiltroCategoria(val)
+              setFiltroSubcategoria('todas')
+            }}
+          >
             <SelectTrigger className="h-8 text-xs bg-white/70 hover:bg-white border-none shadow-none font-medium text-neutral-700 rounded-xl px-2.5 whitespace-nowrap">
               <span>
                 {filtroCategoria !== 'todas'
@@ -1515,6 +1707,69 @@ export default function LancamentosPage() {
                   {cat.nome}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Item 4a (Build 1): Filtro Subcategorias — lista as subcategorias da categoria
+            ativa; sem categoria ativa fica desabilitado com a dica de escolher uma. */}
+        <div className="shrink-0">
+          <Select
+            value={filtroSubcategoria}
+            onValueChange={setFiltroSubcategoria}
+            disabled={filtroCategoria === 'todas'}
+          >
+            <SelectTrigger
+              className={`h-8 text-xs rounded-xl px-2.5 whitespace-nowrap shadow-none border-none ${
+                filtroCategoria === 'todas'
+                  ? 'bg-white/40 text-neutral-400 font-medium'
+                  : 'bg-white/70 hover:bg-white font-medium text-neutral-700'
+              }`}
+            >
+              <span>
+                {filtroSubcategoria !== 'todas'
+                  ? `Subcat: ${
+                      ((categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias || []).find(
+                        (s: any) => s.id === filtroSubcategoria,
+                      )?.nome || ''
+                    }`
+                  : filtroCategoria === 'todas'
+                    ? 'Subcategorias (escolha uma categoria)'
+                    : 'Subcategorias'}
+              </span>
+            </SelectTrigger>
+            <SelectContent className="bg-white text-slate-900 border-slate-200 max-h-64">
+              <SelectItem value="todas">Todas as subcategorias</SelectItem>
+              {((categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias || []).map(
+                (sub: any) => (
+                  <SelectItem key={sub.id} value={sub.id}>
+                    {sub.nome}
+                  </SelectItem>
+                ),
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Item 4b (Build 1): Filtro Regime — fonte da verdade é l.estrutura (R1/R2) */}
+        <div className="shrink-0">
+          <Select value={filtroRegime} onValueChange={setFiltroRegime}>
+            <SelectTrigger className="h-8 text-xs bg-white/70 hover:bg-white border-none shadow-none font-medium text-neutral-700 rounded-xl px-2.5 whitespace-nowrap">
+              <span>
+                {filtroRegime === 'fixo'
+                  ? 'Regime: Fixo'
+                  : filtroRegime === 'pai_parcelado'
+                    ? 'Regime: Parcelado'
+                    : filtroRegime === 'unico'
+                      ? 'Regime: Único'
+                      : 'Regime'}
+              </span>
+            </SelectTrigger>
+            <SelectContent className="bg-white text-slate-900 border-slate-200">
+              <SelectItem value="todos">Todos os regimes</SelectItem>
+              <SelectItem value="fixo">Fixo</SelectItem>
+              <SelectItem value="pai_parcelado">Parcelado</SelectItem>
+              <SelectItem value="unico">Único</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -1578,6 +1833,28 @@ export default function LancamentosPage() {
         </div>
       </div>
 
+      {/* Item 5 (Build 1): soma dos itens filtrados — exatamente a lista exibida após
+          todos os filtros (o "Resumo do Período" acima continua vindo da RPC de
+          Competência Integral sobre o período, intocado). */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-white rounded-xl border border-slate-200/70 px-3 py-2 shadow-2xs">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          Soma dos itens filtrados
+        </span>
+        <span className="text-[11px] font-semibold text-emerald-600">
+          Entradas (+) {formatMoneyBRL(somaEntradasFiltradas)}
+        </span>
+        <span className="text-[11px] font-semibold text-rose-600">
+          Saídas (−) {formatMoneyBRL(somaSaidasFiltradas)}
+        </span>
+        <span
+          className={`text-[11px] font-bold ${
+            somaResultadoFiltrado >= 0 ? 'text-blue-600' : 'text-orange-600'
+          }`}
+        >
+          Resultado {formatMoneyBRL(somaResultadoFiltrado)}
+        </span>
+      </div>
+
       {/* 1.7 LISTAGEM DE LANÇAMENTOS COM CABEÇALHO E ORDENAÇÃO (Setas pra cima e pra baixo) */}
       <div className="space-y-4">
         {/* Cabeçalho da Listagem com controles de ordenação */}
@@ -1589,7 +1866,8 @@ export default function LancamentosPage() {
             {/* R4 (PDF seção 13): contador reflete exatamente a lista exibida, calculado sobre a
                 coleção normalizada pelo service (compra parcelada = 1 registro, sem filhos). */}
             <span className="text-[11px] text-slate-400">
-              ({lancamentos.length} {lancamentos.length === 1 ? 'registro' : 'registros'})
+              ({lancamentosExibidos.length}{' '}
+              {lancamentosExibidos.length === 1 ? 'registro' : 'registros'})
             </span>
           </div>
 
@@ -1730,12 +2008,6 @@ export default function LancamentosPage() {
                       meioPagamentoLabel = l.conta_origem.nome
                     }
 
-                    // Redirecionamento para fatura do cartão (C.2) — delega à função de página
-                    // `irParaFatura` (também usada pelo bottom sheet mobile)
-                    const handleIrParaFatura = (alvo?: Lancamento) => {
-                      irParaFatura(alvo || l)
-                    }
-
                     return (
                       <div
                         key={l.id}
@@ -1749,7 +2021,7 @@ export default function LancamentosPage() {
                             setLancamentoDetalhe(l)
                           }
                         }}
-                        className={`p-2 px-3 sm:p-3 sm:px-3.5 rounded-xl grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_180px_130px_36px_32px] items-center gap-2.5 sm:gap-3 transition group hover:bg-slate-50 active:bg-slate-100/70 border border-slate-100/70 shadow-2xs cursor-pointer ${
+                        className={`p-2 px-3 sm:p-3 sm:px-3.5 rounded-xl grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_180px_130px_36px] items-center gap-2.5 sm:gap-3 transition group hover:bg-slate-50 active:bg-slate-100/70 border border-slate-100/70 shadow-2xs cursor-pointer ${
                           ehPrevisao ? 'bg-amber-50/20' : 'bg-white'
                         }`}
                       >
@@ -2109,10 +2381,10 @@ export default function LancamentosPage() {
                 </div>
               </div>
             )
-          })
+          })}
         )}
       </div>
-
+      {/* Fim da listagem */}
       {/* M2/M3 (mobile): BOTTOM SHEET de detalhes e ações do lançamento — vaul Drawer.
           Ações reutilizam exatamente as mesmas funções do menu ⋮ do desktop. */}
       <SheetDetalheLancamento
