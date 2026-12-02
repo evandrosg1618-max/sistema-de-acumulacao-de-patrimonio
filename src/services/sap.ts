@@ -768,6 +768,78 @@ export const fixoService = {
     }
   },
 
+  // Build 2 (recorrentes): datas pagas do TRECHO (da data escolhida em diante) para o
+  // bloqueio INTEIRO no ModalEscolhaEscopoSerie. Em conta: status_pagamento do
+  // lançamento. Em cartão: status da FATURA da competência de cada ocorrência.
+  // Centralizado aqui para as 3 páginas (Lançamentos, Cartões, Início) reutilizarem.
+  async calcularBloqueioPagosTrecho(
+    lancamento: {
+      id: string
+      serie_id?: string | null
+      data: string
+      status_pagamento?: string | null
+      meio_pagamento_tipo?: string | null
+      cartao_id?: string | null
+      competencia?: string | null
+    },
+    workspaceId: string,
+  ): Promise<{ dataAlvoPaga: boolean; datasPagasTrecho: string[] }> {
+    const dataAlvo = (lancamento?.data || '').substring(0, 10)
+    if (!dataAlvo || !lancamento.serie_id) {
+      return { dataAlvoPaga: false, datasPagasTrecho: [] }
+    }
+
+    const { data: ocorrencias, error } = await db
+      .from('lancamentos')
+      .select('id, data, status_pagamento, meio_pagamento_tipo, cartao_id, competencia')
+      .eq('workspace_id', workspaceId)
+      .eq('serie_id', lancamento.serie_id)
+      .is('deleted_at', null)
+      .gte('data', dataAlvo)
+      .order('data', { ascending: true })
+
+    if (error || !ocorrencias || ocorrencias.length === 0) {
+      return { dataAlvoPaga: false, datasPagasTrecho: [] }
+    }
+
+    const isCartao = (o: any) => o.meio_pagamento_tipo === 'CARTAO' || Boolean(o.cartao_id)
+
+    // Faturas pagas por (cartao_id, competencia) — uma consulta por par distinto
+    const faturasPagas = new Set<string>()
+    const pares = new Set<string>()
+    ocorrencias.forEach((o: any) => {
+      if (isCartao(o) && o.competencia) pares.add(`${o.cartao_id}|${o.competencia}`)
+    })
+    await Promise.all(
+      Array.from(pares).map(async (par) => {
+        const [cartaoId, competencia] = par.split('|')
+        try {
+          const fat = await faturaService.getFatura(workspaceId, cartaoId, competencia)
+          if (fat && fat.status === 'paga') faturasPagas.add(par)
+        } catch {
+          // fatura inexistente para o par => não bloqueia
+        }
+      }),
+    )
+
+    const datasPagas: string[] = []
+    let dataAlvoPaga = false
+    ocorrencias.forEach((o: any) => {
+      const paga = isCartao(o)
+        ? faturasPagas.has(`${o.cartao_id}|${o.competencia}`)
+        : o.status_pagamento === 'pago'
+      if (paga) {
+        const d = (o.data || '').substring(0, 10)
+        if (d) {
+          datasPagas.push(d)
+          if (d === dataAlvo) dataAlvoPaga = true
+        }
+      }
+    })
+
+    return { dataAlvoPaga, datasPagasTrecho: datasPagas }
+  },
+
   // Alias para lancamentoService.alterarFixoComEscopo para compatibilidade entre páginas
   async alterarComEscopo(
     lancamentoId: string,

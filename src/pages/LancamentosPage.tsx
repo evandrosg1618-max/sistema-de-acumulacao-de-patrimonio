@@ -165,6 +165,9 @@ export default function LancamentosPage() {
     temPagas: boolean
     competenciasPagas: string[]
   }>({ temPagas: false, competenciasPagas: [] })
+  // Build 2 (recorrentes): bloqueio INTEIRO de pagos no trecho da data em diante
+  const [dataAlvoPagaEscopo, setDataAlvoPagaEscopo] = useState(false)
+  const [datasPagasTrechoEscopo, setDatasPagasTrechoEscopo] = useState<string[]>([])
 
   const wsId =
     currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
@@ -525,6 +528,20 @@ export default function LancamentosPage() {
         setStatusSerieFixa({ temPagas: false, competenciasPagas: [] })
       }
 
+      // Build 2: bloqueio de pagos do TRECHO (da data escolhida em diante)
+      try {
+        const bloqueio = await lancamentoService.calcularBloqueioPagosTrecho(
+          lancamentoEmEdicao || dados,
+          wsId,
+        )
+        setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
+        setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
+      } catch (e) {
+        console.warn('Erro ao calcular bloqueio de pagos do trecho:', e)
+        setDataAlvoPagaEscopo(false)
+        setDatasPagasTrechoEscopo([])
+      }
+
       setModalEscopoOpen(true)
       return
     }
@@ -738,6 +755,16 @@ export default function LancamentosPage() {
             temPagas: Boolean(infoStatus.tem_pagas),
             competenciasPagas: infoStatus.competencias_pagas || [],
           })
+          // Build 2: bloqueio de pagos do TRECHO (da data em diante) para exclusão
+          try {
+            const bloqueio = await lancamentoService.calcularBloqueioPagosTrecho(l, wsId)
+            setDataAlvoPagaEscopo(bloqueio.dataAlvoPaga)
+            setDatasPagasTrechoEscopo(bloqueio.datasPagasTrecho)
+          } catch (e) {
+            console.warn('Erro ao calcular bloqueio de pagos do trecho:', e)
+            setDataAlvoPagaEscopo(false)
+            setDatasPagasTrechoEscopo([])
+          }
           setModalEscopoOpen(true)
           return
         }
@@ -869,37 +896,73 @@ export default function LancamentosPage() {
         } else {
           // Se for fixo com serie_id, chama alterarComEscopo do fixoService com todos os campos novos
           if (lancamentoAlvoEscopo?.serie_id) {
-            const resFixo = await fixoService.alterarComEscopo(
-              lancamentoAlvoEscopo.id,
-              wsId,
-              'todos',
-              {
-                descricao: dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo.descricao,
+            // Build 2 (recorrentes): 'apenas_este' é operação de lançamento ÚNICO —
+            // salvarUnificado naquele id apenas (sem regenerar série; idempotency_key
+            // evita que a materialização sobrescreva/recrie). 'este_e_proximos' e
+            // 'todos' usam a RPC alterar_fixo_escopo_rpc.
+            if (escopo === 'este') {
+              const patchUnico: Record<string, unknown> = {
+                id: lancamentoAlvoEscopo.id,
+                descricao: dadosEdicaoPendentes?.descricao ?? lancamentoAlvoEscopo.descricao,
                 valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
                 data: dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data,
-                categoria_id: dadosEdicaoPendentes?.categoria_id,
-                subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
-                observacao: dadosEdicaoPendentes?.observacao,
-                prazo: dadosEdicaoPendentes?.fixo?.prazo,
-                quantidade_total: dadosEdicaoPendentes?.fixo?.quantidade_total,
-                periodicidade: dadosEdicaoPendentes?.fixo?.periodicidade,
-                meio_pagamento_tipo: dadosEdicaoPendentes?.meio_pagamento_tipo,
-                conta_origem_id: dadosEdicaoPendentes?.conta_origem_id,
-                conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
-                cartao_id: dadosEdicaoPendentes?.cartao_id,
-                pago_primeira: Boolean(
-                  dadosEdicaoPendentes?.pago ?? dadosEdicaoPendentes?.status_pagamento === 'pago',
-                ),
-              },
-              user?.id,
-            )
-            toast.success(
-              `Série recorrente atualizada com sucesso! ${resFixo.alterados || 0} ocorrência(s) regenerada(s). ${
-                resFixo.faturas_recalculadas && resFixo.faturas_recalculadas.length > 0
-                  ? `Faturas: ${resFixo.faturas_recalculadas.join(', ')}`
-                  : ''
-              }`,
-            )
+                categoria_id:
+                  dadosEdicaoPendentes?.categoria_id !== undefined
+                    ? dadosEdicaoPendentes.categoria_id
+                    : lancamentoAlvoEscopo.categoria_id,
+                subcategoria_id:
+                  dadosEdicaoPendentes?.subcategoria_id !== undefined
+                    ? dadosEdicaoPendentes.subcategoria_id
+                    : lancamentoAlvoEscopo.subcategoria_id,
+                observacao:
+                  dadosEdicaoPendentes?.observacao !== undefined
+                    ? dadosEdicaoPendentes.observacao
+                    : lancamentoAlvoEscopo.observacao,
+              }
+              await lancamentoService.salvarUnificado(
+                {
+                  ...(lancamentoAlvoEscopo as any),
+                  ...patchUnico,
+                  workspace_id: wsId,
+                } as any,
+                user?.id,
+              )
+              toast.success('Ocorrência alterada — somente esta data foi modificada.')
+            } else {
+              const resFixo = await fixoService.alterarComEscopo(
+                lancamentoAlvoEscopo.id,
+                wsId,
+                escopo,
+                {
+                  descricao: dadosEdicaoPendentes?.descricao || lancamentoAlvoEscopo.descricao,
+                  valor: Number(dadosEdicaoPendentes?.valor ?? lancamentoAlvoEscopo.valor),
+                  data: dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data,
+                  categoria_id: dadosEdicaoPendentes?.categoria_id,
+                  subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
+                  observacao: dadosEdicaoPendentes?.observacao,
+                  prazo: dadosEdicaoPendentes?.fixo?.prazo,
+                  quantidade_total: dadosEdicaoPendentes?.fixo?.quantidade_total,
+                  periodicidade: dadosEdicaoPendentes?.fixo?.periodicidade,
+                  meio_pagamento_tipo: dadosEdicaoPendentes?.meio_pagamento_tipo,
+                  conta_origem_id: dadosEdicaoPendentes?.conta_origem_id,
+                  conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
+                  cartao_id: dadosEdicaoPendentes?.cartao_id,
+                  pago_primeira: Boolean(
+                    dadosEdicaoPendentes?.pago ?? dadosEdicaoPendentes?.status_pagamento === 'pago',
+                  ),
+                },
+                user?.id,
+              )
+              toast.success(
+                `Série recorrente atualizada a partir de ${
+                  dadosEdicaoPendentes?.data || lancamentoAlvoEscopo.data
+                }: ${resFixo.alterados || 0} ocorrência(s) afetada(s). ${
+                  resFixo.faturas_recalculadas && resFixo.faturas_recalculadas.length > 0
+                    ? `Faturas: ${resFixo.faturas_recalculadas.join(', ')}`
+                    : ''
+                }`,
+              )
+            }
           } else {
             const res = await lancamentoService.updateComEscopo(
               lancamentoAlvoEscopo.id,
@@ -2703,6 +2766,8 @@ export default function LancamentosPage() {
         temPagas={statusSerieFixa.temPagas}
         competenciasPagas={statusSerieFixa.competenciasPagas}
         dataEscolhida={dadosEdicaoPendentes?.data || lancamentoAlvoEscopo?.data}
+        dataAlvoPaga={dataAlvoPagaEscopo}
+        datasPagasTrecho={datasPagasTrechoEscopo}
         loading={processandoEscopo}
         onConfirmar={handleConfirmarEscopo}
       />
