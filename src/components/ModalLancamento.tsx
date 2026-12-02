@@ -480,9 +480,17 @@ export function ModalLancamento({
       setSubcategoriaId('')
     }
   }, [tipo])
-  // Buscar consumo e limite do orçamento da categoria para o mês da data selecionada
+  // Item E (Requisito 9.e): o aviso de orçamento deve refletir a SUBCATEGORIA
+  // selecionada (ex.: "Dentista" R$ 900,00), não o total da categoria.
+  // Fonte: obterConsolidado da competência da data — traz limite efetivo por
+  // subcategoria (limite definido, ou recorrente quando não há limite) e o
+  // valor efetivado individual. Sem subcategoria selecionada, sem aviso.
   useEffect(() => {
-    if (!workspaceId || !categoriaId || tipo !== 'despesa') {
+    // Fallback para lançamento sem subcategoria real (opção "cat-fallback-…"):
+    // mantém o comportamento antigo por CATEGORIA.
+    const idSubReal = subcategoriaId.startsWith('cat-fallback-') ? null : subcategoriaId
+
+    if (!workspaceId || !categoriaId || tipo !== 'despesa' || !idSubReal) {
       setOrcamentoInfo(null)
       return
     }
@@ -491,21 +499,23 @@ export function ModalLancamento({
     let isCancelled = false
 
     orcamentoService
-      .listByMes(workspaceId, anoMes)
-      .then((orcs) => {
+      .obterConsolidado(workspaceId, anoMes)
+      .then((consolidado) => {
         if (isCancelled) return
-        const orc = orcs.find((o) => o.categoria_id === categoriaId)
-        if (orc && orc.limite > 0) {
-          const limite = orc.limite
-          const consumo = orc.consumo_atual || 0
+        const sub = (consolidado?.categorias || [])
+          .flatMap((c: any) => c.subcategorias || [])
+          .find((s: any) => s.id === subcategoriaId)
+
+        // Limite efetivo da subcategoria (mesma regra da RPC/tela de Orçamento):
+        // limite definido vence; sem limite definido, o recorrente do período
+        // é o limite efetivo (Requisito 9.12).
+        const limite =
+          (sub?.limite_definido || 0) > 0 ? sub.limite_definido : sub?.valor_recorrente_periodo || 0
+        if (sub && limite > 0) {
+          const consumo = sub.valor_efetivado || 0
           const disponivel = limite - consumo
           const pct = Math.round((consumo / limite) * 100)
-          setOrcamentoInfo({
-            limite,
-            consumo,
-            disponivel,
-            percentual: pct,
-          })
+          setOrcamentoInfo({ limite, consumo, disponivel, percentual: pct })
         } else {
           setOrcamentoInfo(null)
         }
@@ -517,7 +527,7 @@ export function ModalLancamento({
     return () => {
       isCancelled = true
     }
-  }, [workspaceId, categoriaId, data, tipo])
+  }, [workspaceId, subcategoriaId, data, tipo])
 
   // Subcategorias filtradas pelo termo digitado pelo usuário (mantendo ordem alfabética)
   const subcategoriasFiltradas = React.useMemo(() => {

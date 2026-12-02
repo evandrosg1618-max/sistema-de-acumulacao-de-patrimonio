@@ -406,7 +406,8 @@ export interface LancamentoPeriodoAnteriorItem {
   descricao: string
   valor: number
   tipo: string
-  status_pagamento: string
+  /** Retornado por listar_lancamentos_periodo_anterior_rpc ('pago' | 'pendente' | ...) */
+  status_pagamento?: string
   meio_pagamento_tipo: string
   categoria_nome?: string | null
   subcategoria_nome?: string | null

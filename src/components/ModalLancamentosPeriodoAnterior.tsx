@@ -125,8 +125,19 @@ export const ModalLancamentosPeriodoAnterior: React.FC<ModalLancamentosPeriodoAn
                       <span className="text-xs sm:text-sm font-bold text-rose-600 block">
                         {formatMoneyBRL(l.valor)}
                       </span>
-                      <span className="text-[10px] text-slate-400">
-                        {ehCartao ? 'Fatura' : 'Pago'}
+                      <span
+                        className={
+                          ehCartao
+                            ? 'text-[10px] text-slate-400'
+                            : l.status_pagamento === 'pago'
+                              ? 'text-[10px] text-emerald-700 font-medium'
+                              : 'text-[10px] text-slate-400'
+                        }
+                      >
+                        {/* Item C: mesmo status da lista do menu Lançamentos.
+                            Cartão quita via fatura ("Fatura"); demais meios exibem
+                            Pago/Não pago conforme a RPC (status_pagamento). */}
+                        {ehCartao ? 'Fatura' : l.status_pagamento === 'pago' ? 'Pago' : 'Não pago'}
                       </span>
                     </div>
                   </div>

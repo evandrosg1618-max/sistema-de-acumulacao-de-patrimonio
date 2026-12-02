@@ -988,7 +988,12 @@ export default function OrcamentosPage() {
                             const subBarraCor = getBarraConsumoClass(subPct)
                             const isEditing = editingSubcatId === sub.id
 
-                            const temLimiteInformado = sub.limite_definido > 0
+                            // Requisito 9.12 (Item B/D): contraste reduzido SOMENTE quando a
+                            // subcategoria não tem limite definido E não tem valor recorrente
+                            // no período — o recorrente é o LIMITE EFETIVO (a RPC já o soma
+                            // nos totais/Meta), por isso ele exibe com contraste NORMAL.
+                            const temLimiteInformado =
+                              sub.limite_definido > 0 || (sub.valor_recorrente_periodo ?? 0) > 0
 
                             return (
                               <div
@@ -998,7 +1003,7 @@ export default function OrcamentosPage() {
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  {/* Requisito 9.12: Subcategorias sem limite de gasto informado mantêm contraste por volta de 50%, tom cinza, e voltam ao contraste normal de 100% ao preencher um valor */}
+                                  {/* Requisito 9.12: Subcategorias sem limite de gasto informado E sem recorrente mantêm contraste por volta de 50%, tom cinza; voltam ao contraste normal de 100% ao preencher um valor ou quando há recorrente no período */}
                                   <div className="min-w-0 flex-1">
                                     <span
                                       className={`text-xs font-semibold break-words ${
@@ -1038,9 +1043,8 @@ export default function OrcamentosPage() {
                                       >
                                         {sub.limite_definido > 0
                                           ? formatMoneyBRL(sub.limite_definido)
-                                          : sub.valor_recorrente_periodo &&
-                                              sub.valor_recorrente_periodo > 0
-                                            ? formatMoneyBRL(sub.valor_recorrente_periodo)
+                                          : (sub.valor_recorrente_periodo ?? 0) > 0
+                                            ? formatMoneyBRL(sub.valor_recorrente_periodo!)
                                             : 'R$ 0,00'}
                                       </span>
                                     </div>
