@@ -483,6 +483,71 @@ export default function OrcamentosPage() {
     filtroNatureza,
   ])
 
+  // Build 4 (5b) — Soma dos LIMITES EFETIVOS das subcategorias com limite,
+  // agrupada por Classificação × Natureza. Mesma regra homologada de limite
+  // efetivo: limite_definido > 0 vence; sem limite definido, vale o
+  // valor_recorrente_periodo (quando > 0). Fonte única: o consolidado já
+  // carregado — sem novas queries.
+  const paresClassificacaoNatureza = useMemo(() => {
+    if (!consolidado?.categorias) return []
+    const ordemClassificacao = ['Essencial', 'Ajustável', 'Discricionária', 'Supérflua']
+    const ordemNatureza = ['Consumo', 'Patrimonial']
+    const acumulado = new Map<string, number>()
+
+    consolidado.categorias.forEach((cat) => {
+      ;(cat.subcategorias || []).forEach((sub: any) => {
+        const limiteEfetivo =
+          (sub.limite_definido || 0) > 0 ? sub.limite_definido : sub.valor_recorrente_periodo || 0
+        if (limiteEfetivo <= 0) return
+        const classificacao = sub.classificacao || 'Sem classificação'
+        const natureza = sub.natureza || 'Sem natureza'
+        const chave = `${classificacao}||${natureza}`
+        acumulado.set(chave, (acumulado.get(chave) || 0) + limiteEfetivo)
+      })
+    })
+
+    return Array.from(acumulado.entries())
+      .map(([chave, soma]) => {
+        const [classificacao, natureza] = chave.split('||')
+        // Mesma fonte da barra geral (consolidado.despesas_limite) para não divergir.
+        const totalLimite = consolidado?.despesas_limite || 0
+        return {
+          classificacao,
+          natureza,
+          soma,
+          percentual: totalLimite > 0 ? Math.round((soma / totalLimite) * 100) : 0,
+        }
+      })
+      .filter((p) => p.soma > 0)
+      .sort(
+        (a, b) =>
+          ordemClassificacao.indexOf(a.classificacao) -
+            ordemClassificacao.indexOf(b.classificacao) ||
+          ordemNatureza.indexOf(a.natureza) - ordemNatureza.indexOf(b.natureza),
+      )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consolidado])
+
+  // Build 4 (5c) — Soma dos itens FILTRADOS: soma dos limites efetivos apenas
+  // das SUBCATEGORIAS resultantes de categoriasExibicao (Card 5 + 9.9 + lupa),
+  // sem somar a linha da categoria (não duplica). Reflete exatamente o que
+  // está exibido, para qualquer combinação de filtros.
+  const somaItensFiltrados = useMemo(() => {
+    let soma = 0
+    let itens = 0
+    categoriasExibicao.forEach((cat) => {
+      ;(cat.subcategorias || []).forEach((sub: any) => {
+        const limiteEfetivo =
+          (sub.limite_definido || 0) > 0 ? sub.limite_definido : sub.valor_recorrente_periodo || 0
+        if (limiteEfetivo > 0) {
+          soma += limiteEfetivo
+          itens++
+        }
+      })
+    })
+    return { soma, itens }
+  }, [categoriasExibicao])
+
   // Verificação de tela vazia:
   // Se não tem limites definidos e o usuário NÃO clicou em "Definir limite de gastos"
   const ehTelaVazia =
@@ -643,6 +708,39 @@ export default function OrcamentosPage() {
               <span>100%</span>
             </div>
           </div>
+
+          {/* Build 4 (5b) — Soma dos limites efetivos por Classificação × Natureza.
+              Entre o card Despesas/barra geral e os filtros, nas mesmas condições
+              do card Despesas (ramo else — não aparece na tela vazia). Só
+              renderiza quando algum par tiver soma > 0. */}
+          {paresClassificacaoNatureza.length > 0 && (
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Limites por Classificação × Natureza
+              </span>
+              <div className="divide-y divide-slate-100">
+                {paresClassificacaoNatureza.map((par) => (
+                  <div
+                    key={`${par.classificacao}-${par.natureza}`}
+                    className="grid grid-cols-[1fr_auto_auto] sm:grid-cols-[1fr_auto_auto_auto] gap-2 items-center py-1.5 text-xs"
+                  >
+                    <span className="font-semibold text-slate-800 truncate">
+                      {par.classificacao} – {par.natureza}
+                    </span>
+                    <span className="font-medium text-slate-900 text-right tabular-nums">
+                      {formatMoneyBRL(par.soma)}
+                    </span>
+                    <span className="text-[11px] text-slate-500 text-right tabular-nums sm:hidden">
+                      {par.percentual}%
+                    </span>
+                    <span className="hidden sm:inline text-[11px] text-slate-500 text-right tabular-nums min-w-16">
+                      {par.percentual}% sobre orçamento total
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* LINHA DOS FILTROS: CARD 5 (Filtro de subcategorias) + CARD 6 (Lupa de texto) + Requisito 9.9 (Por classificação e por natureza) */}
           <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-xs space-y-2.5">
@@ -826,6 +924,23 @@ export default function OrcamentosPage() {
               )}
             </div>
           </div>
+
+          {/* Build 4 (5c) — Soma dos itens FILTRADOS (logo abaixo do card de
+              filtros, antes do Card 7). Reflete exatamente o que está exibido
+              (categoriasExibicao), somando apenas as subcategorias. */}
+          {somaItensFiltrados.itens > 0 && (
+            <div className="bg-white rounded-xl px-4 py-2.5 border border-slate-200/80 shadow-xs flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-600">Soma dos itens filtrados:</span>
+              <span className="flex items-center gap-2">
+                <span className="font-bold text-slate-900 tabular-nums">
+                  {formatMoneyBRL(somaItensFiltrados.soma)}
+                </span>
+                <span className="text-slate-400">
+                  ({somaItensFiltrados.itens} {somaItensFiltrados.itens === 1 ? 'item' : 'itens'})
+                </span>
+              </span>
+            </div>
+          )}
 
           {/* CARD 7 — LISTAGEM (O CORAÇÃO DA TELA) */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">

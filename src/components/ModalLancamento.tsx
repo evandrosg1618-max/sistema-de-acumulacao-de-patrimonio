@@ -240,12 +240,16 @@ export function ModalLancamento({
   const [modalBloqueioOpen, setModalBloqueioOpen] = useState(false)
   const [avisoBloqueioPago, setAvisoBloqueioPago] = useState<string | null>(null)
 
-  // Orçamento da categoria no mês da compra (PRD Seção 8)
+  // Orçamento da categoria no mês da compra (PRD Seção 8).
+  // Build 4 (5a): `mensagem` opcional sinaliza o fallback — sub sem limite usa
+  // o limite efetivo da categoria-pai ("Subcategoria sem limite definido") ou,
+  // sem limite em nenhum nível, exibe apenas "Sem informação de limites de gastos".
   const [orcamentoInfo, setOrcamentoInfo] = useState<{
     limite: number
     consumo: number
     disponivel: number
     percentual: number
+    mensagem?: string
   } | null>(null)
 
   // Helper para inicializar valor padrão de pagoComDestino
@@ -505,6 +509,9 @@ export function ModalLancamento({
         const sub = (consolidado?.categorias || [])
           .flatMap((c: any) => c.subcategorias || [])
           .find((s: any) => s.id === subcategoriaId)
+        const catPai = (consolidado?.categorias || []).find((c: any) =>
+          (c.subcategorias || []).some((s: any) => s.id === subcategoriaId),
+        )
 
         // Limite efetivo da subcategoria (mesma regra da RPC/tela de Orçamento):
         // limite definido vence; sem limite definido, o recorrente do período
@@ -512,13 +519,41 @@ export function ModalLancamento({
         const limite =
           (sub?.limite_definido || 0) > 0 ? sub.limite_definido : sub?.valor_recorrente_periodo || 0
         if (sub && limite > 0) {
+          // Build 4 (5a.3): sub COM limite/recorrência — card exatamente como homologado.
           const consumo = sub.valor_efetivado || 0
           const disponivel = limite - consumo
           const pct = Math.round((consumo / limite) * 100)
           setOrcamentoInfo({ limite, consumo, disponivel, percentual: pct })
-        } else {
-          setOrcamentoInfo(null)
+          return
         }
+
+        // Build 4 (5a.1) — fallback SEM nova chamada ao banco: a subcategoria não
+        // tem limite definido nem recorrente no período; exibe o limite efetivo
+        // da CATEGORIA-pai (mesmo consolidado já carregado).
+        const limiteCat = catPai?.limite_definido || 0
+        if (catPai && limiteCat > 0) {
+          const consumoCat = catPai.valor_efetivado || 0
+          const disponivelCat = limiteCat - consumoCat
+          const pctCat = Math.round((consumoCat / limiteCat) * 100)
+          setOrcamentoInfo({
+            limite: limiteCat,
+            consumo: consumoCat,
+            disponivel: disponivelCat,
+            percentual: pctCat,
+            mensagem: 'Subcategoria sem limite definido',
+          })
+          return
+        }
+
+        // Build 4 (5a.2) — nem a sub nem a categoria-pai têm limite/recorrência:
+        // card com a mensagem "Sem informação de limites de gastos".
+        setOrcamentoInfo({
+          limite: 0,
+          consumo: 0,
+          disponivel: 0,
+          percentual: 0,
+          mensagem: 'Sem informação de limites de gastos',
+        })
       })
       .catch(() => {
         if (!isCancelled) setOrcamentoInfo(null)
@@ -2171,39 +2206,51 @@ export function ModalLancamento({
                 </div>
               )}
 
-              {/* FEEDBACK DE ORÇAMENTO EM TEMPO REAL (PRD SEÇÃO 8) */}
+              {/* FEEDBACK DE ORÇAMENTO EM TEMPO REAL (PRD SEÇÃO 8 + Build 4 item 5a) */}
               {orcamentoInfo && tipo === 'despesa' && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5 text-xs">
                   <div className="flex items-center justify-between font-semibold text-slate-800">
                     <span>Orçamento de {data.substring(0, 7)}:</span>
-                    <span
-                      className={
-                        orcamentoInfo.disponivel < 0
-                          ? 'text-rose-600 font-bold'
-                          : 'text-emerald-700'
-                      }
-                    >
-                      {orcamentoInfo.disponivel < 0 ? 'Estouro de Orçamento: ' : 'Disponível: '}
-                      {formatMoneyBRL(Math.abs(orcamentoInfo.disponivel))}
-                    </span>
+                    {orcamentoInfo.limite > 0 && (
+                      <span
+                        className={
+                          orcamentoInfo.disponivel < 0
+                            ? 'text-rose-600 font-bold'
+                            : 'text-emerald-700'
+                        }
+                      >
+                        {orcamentoInfo.disponivel < 0 ? 'Estouro de Orçamento: ' : 'Disponível: '}
+                        {formatMoneyBRL(Math.abs(orcamentoInfo.disponivel))}
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center justify-between text-slate-500 text-[11px]">
-                    <span>Limite: {formatMoneyBRL(orcamentoInfo.limite)}</span>
-                    <span>Gasto: {formatMoneyBRL(orcamentoInfo.consumo)}</span>
-                    <span>{orcamentoInfo.percentual}%</span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${
-                        orcamentoInfo.percentual >= 80
-                          ? 'bg-rose-500'
-                          : orcamentoInfo.percentual >= 60
-                            ? 'bg-amber-500'
-                            : 'bg-emerald-500'
-                      }`}
-                      style={{ width: `${Math.min(100, orcamentoInfo.percentual)}%` }}
-                    />
-                  </div>
+                  {/* 5a — mensagem do fallback (sub sem limite / sem informação) */}
+                  {orcamentoInfo.mensagem && (
+                    <div className="text-[11px] font-medium text-amber-700">
+                      {orcamentoInfo.mensagem}
+                    </div>
+                  )}
+                  {orcamentoInfo.limite > 0 && (
+                    <>
+                      <div className="flex items-center justify-between text-slate-500 text-[11px]">
+                        <span>Limite: {formatMoneyBRL(orcamentoInfo.limite)}</span>
+                        <span>Gasto: {formatMoneyBRL(orcamentoInfo.consumo)}</span>
+                        <span>{orcamentoInfo.percentual}%</span>
+                      </div>
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            orcamentoInfo.percentual >= 80
+                              ? 'bg-rose-500'
+                              : orcamentoInfo.percentual >= 60
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${Math.min(100, orcamentoInfo.percentual)}%` }}
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
