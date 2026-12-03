@@ -1,15 +1,21 @@
 import { Link } from 'react-router-dom'
-import { Activity, ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
+import { ARKAD_SIMBOLO, ARKAD_NOME_INSTITUCIONAL } from '@/lib/arkadBrand'
 
 export default function NotFound() {
   return (
     <div className="min-h-screen bg-[#0A0F1E] flex flex-col items-center justify-center p-6 text-[#F3F6FB] text-center">
-      <div className="w-14 h-14 rounded-2xl bg-[#111827] border border-[#263343] flex items-center justify-center text-[#17C3B2] mb-6 shadow-xl">
-        <Activity className="w-7 h-7" />
-      </div>
+      <img
+        src={ARKAD_SIMBOLO}
+        alt="ARKAD Consciência Financeira"
+        width={512}
+        height={512}
+        className="w-14 h-14 object-contain mb-6 bg-white rounded-2xl p-1"
+      />
 
       <h1 className="text-6xl font-black font-mono text-[#17C3B2] mb-2">404</h1>
       <h2 className="text-xl font-bold mb-2">Página não encontrada</h2>
+      <p className="sr-only">{ARKAD_NOME_INSTITUCIONAL}</p>
       <p className="text-xs text-[#96A3B8] max-w-sm mb-6 leading-relaxed">
         O ativo ou a rota que você tentou acessar não foi localizada em nossa base.
       </p>

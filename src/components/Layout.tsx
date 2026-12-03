@@ -131,24 +131,28 @@ export default function Layout() {
       {/* TOPBAR PRINCIPAL ESTILO ORGANIZZE (VERDE COM ABAS, ÍCONES DE CONFIGURAÇÃO, NOTIFICAÇÃO E AVATAR) */}
       <header className="bg-[#1bb55c] text-white shadow-xs sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 md:px-8 flex items-center justify-between h-14">
-          {/* Esquerda: Logo do SAP + Abas de Navegação */}
+          {/* Esquerda: Logomarca ARKAD (símbolo oficial) + Abas de Navegação */}
           <div className="flex items-center gap-6 sm:gap-8">
             <Link
               to="/"
               className="flex items-center gap-2.5 font-bold tracking-tight text-white hover:opacity-95"
             >
-              <div className="w-8 h-8 rounded-full bg-white/20 backdrop-blur-xs flex items-center justify-center font-black text-sm text-white border border-white/25 shadow-xs">
-                S
-              </div>
+              <img
+                src={ARKAD_SIMBOLO}
+                alt="ARKAD Consciência Financeira"
+                width={512}
+                height={512}
+                className="w-8 h-8 object-contain rounded-lg bg-white/90 p-0.5 shadow-xs"
+              />
               <div className="flex flex-col">
                 <span className="text-base font-extrabold tracking-tight leading-none text-white">
-                  SAP
+                  {ARKAD_NOME_CURTO}
                 </span>
                 <span
                   className="text-[9px] font-medium text-emerald-100 uppercase tracking-wider"
-                  title="Sistema de Acumulação de Patrimônio"
+                  title="ARKAD Consciência Financeira"
                 >
-                  Acumulação de Patrimônio
+                  Consciência Financeira
                 </span>
               </div>
             </Link>
@@ -469,12 +473,14 @@ export default function Layout() {
           <div className="w-80 bg-white h-full flex flex-col p-4 shadow-xl animate-in slide-in-from-right duration-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-xs">
-                  S
-                </div>
-                <div className="text-sm font-bold text-slate-900">
-                  SAP — Acumulação de Patrimônio
-                </div>
+                <img
+                  src={ARKAD_SIMBOLO}
+                  alt="ARKAD Consciência Financeira"
+                  width={512}
+                  height={512}
+                  className="w-7 h-7 object-contain rounded-md bg-white p-0.5 ring-1 ring-slate-200"
+                />
+                <div className="text-sm font-bold text-slate-900">{ARKAD_NOME_INSTITUCIONAL}</div>
               </div>
               <button onClick={() => setMobileMenuOpen(false)} className="p-1 text-slate-500">
                 <X className="w-5 h-5" />

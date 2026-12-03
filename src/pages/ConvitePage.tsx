@@ -22,6 +22,7 @@ import {
   UserPlus,
   LogIn,
 } from 'lucide-react'
+import { ARKAD_SIMBOLO, ARKAD_NOME_INSTITUCIONAL } from '@/lib/arkadBrand'
 
 export default function ConvitePage() {
   const { token } = useParams<{ token: string }>()
@@ -87,7 +88,7 @@ export default function ConvitePage() {
       <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-teal-400 gap-3 p-4">
         <div className="w-10 h-10 border-2 border-teal-400 border-t-transparent rounded-full animate-spin" />
         <span className="text-xs font-semibold text-slate-300">
-          Verificando convite do espaço familiar SAP…
+          Verificando convite do espaço familiar ARKAD…
         </span>
       </div>
     )
@@ -97,15 +98,17 @@ export default function ConvitePage() {
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-600 text-white font-bold text-2xl shadow-md">
-            S
-          </div>
+          <img
+            src={ARKAD_SIMBOLO}
+            alt="ARKAD Consciência Financeira"
+            width={512}
+            height={512}
+            className="mx-auto w-12 h-12 object-contain"
+          />
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Convite para Espaço Familiar
           </h1>
-          <p className="text-xs text-slate-500">
-            SAP — Sistema de Acumulação de Patrimônio Familiar
-          </p>
+          <p className="text-xs text-slate-500">{ARKAD_NOME_INSTITUCIONAL}</p>
         </div>
 
         <Card className="border-slate-200 shadow-sm bg-white">

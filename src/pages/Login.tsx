@@ -14,6 +14,12 @@ import {
 } from '@/components/ui/card'
 import { toast } from 'sonner'
 import { ShieldCheck, Lock, Mail } from 'lucide-react'
+import {
+  ARKAD_MARCA_COMPLETA,
+  ARKAD_SLOGAN,
+  ARKAD_NOME_INSTITUCIONAL,
+  ARKAD_NOME_CURTO,
+} from '@/lib/arkadBrand'
 
 export default function Login() {
   const [email, setEmail] = useState('')
@@ -53,15 +59,17 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md space-y-6">
-        {/* LOGO & CABEÇALHO */}
+        {/* LOGOMARCA OFICIAL ARKAD — marca completa, sem animação concorrente */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-600 text-white font-bold text-2xl shadow-md">
-            S
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Sistema de Acumulação de Patrimônio — SAP
-          </h1>
-          <p className="text-xs text-slate-500">Controle financeiro e patrimonial familiar</p>
+          <img
+            src={ARKAD_MARCA_COMPLETA}
+            alt="ARKAD Consciência Financeira"
+            width={1024}
+            height={1024}
+            className="mx-auto w-48 md:w-56 h-auto rounded-xl bg-white object-contain shadow-sm ring-1 ring-slate-200"
+          />
+          <h1 className="sr-only">{ARKAD_NOME_INSTITUCIONAL}</h1>
+          <p className="text-xs text-slate-500">{ARKAD_SLOGAN}</p>
         </div>
 
         <Card className="border-slate-200 shadow-sm bg-white">
@@ -136,7 +144,7 @@ export default function Login() {
                 disabled={loading}
                 className="w-full bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
               >
-                {loading ? 'Entrando...' : 'Entrar no SAP'}
+                {loading ? 'Entrando...' : `Entrar no ${ARKAD_NOME_CURTO}`}
               </Button>
 
               <div className="text-center text-xs text-slate-500">

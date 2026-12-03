@@ -1,0 +1,32 @@
+{
+  "name": "ARKAD Consciência Financeira",
+  "short_name": "ARKAD",
+  "description": "Clareza para prosperar. Liberdade para viver.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#164E59",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "https://dagtlwojkqyivnjgveda.supabase.co/storage/v1/object/public/message-attachments/062e6ffe-ba75-4f27-8246-a3fa644180a7/arkad-icon-192-61276.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://dagtlwojkqyivnjgveda.supabase.co/storage/v1/object/public/message-attachments/062e6ffe-ba75-4f27-8246-a3fa644180a7/arkad-icon-512-fc189.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/src/assets/arkad-maskable-512-8ce52.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

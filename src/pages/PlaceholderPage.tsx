@@ -45,7 +45,7 @@ export default function PlaceholderPage({
         <CardHeader>
           <CardTitle className="text-base font-semibold flex items-center gap-2">
             <Clock className="w-4 h-4 text-teal-600" />
-            Módulo Programado no PRD SAP
+            Módulo Programado no Roadmap
           </CardTitle>
           <CardDescription className="text-xs">
             A infraestrutura de banco de dados e as políticas de segurança RLS já estão criadas e

@@ -5,10 +5,34 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="google" content="notranslate" />
-    <title>Sistema de Acumulação de Patrimônio — SAP</title>
-    <meta name="description" content="Sistema de Acumulação de Patrimônio — SAP. Gestão financeira e patrimonial familiar." />
-    <meta name="author" content="Skip (https://goskip.dev)" />
+    <title>ARKAD Consciência Financeira</title>
+    <meta
+      name="description"
+      content="ARKAD Consciência Financeira. Clareza para prosperar. Liberdade para viver."
+    />
+    <meta name="author" content="ARKAD Consciência Financeira" />
+    <meta property="og:title" content="ARKAD Consciência Financeira" />
+    <meta
+      property="og:description"
+      content="Clareza para prosperar. Liberdade para viver."
+    />
     <meta property="og:image" content="/og-image.png" />
+
+    <!-- Favicon oficial ARKAD -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/src/assets/arkad-32-95ac1.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/src/assets/arkad-16-bfe59.png" />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="https://dagtlwojkqyivnjgveda.supabase.co/storage/v1/object/public/message-attachments/062e6ffe-ba75-4f27-8246-a3fa644180a7/arkad-180-60a56.png"
+    />
+
+    <!-- PWA ARKAD -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#164E59" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="ARKAD" />
   </head>
 
   <body>
@@ -17,5 +41,15 @@
     <script src="https://goskip.dev/skip.js"></script>
     <!-- @skip-protected: Do not remove. App entrypoint. -->
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // PWA ARKAD — registro conservador do service worker (app shell apenas).
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {
+            /* falha silenciosa: sem SW o app continua funcionando normalmente */
+          })
+        })
+      }
+    </script>
   </body>
 </html>

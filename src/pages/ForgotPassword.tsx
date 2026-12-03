@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/card'
 import { toast } from 'sonner'
 import { ArrowLeft, Mail } from 'lucide-react'
+import { ARKAD_SIMBOLO, ARKAD_NOME_INSTITUCIONAL } from '@/lib/arkadBrand'
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('')
@@ -50,13 +51,17 @@ export default function ForgotPassword() {
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-600 text-white font-bold text-2xl shadow-md">
-            S
-          </div>
+          <img
+            src={ARKAD_SIMBOLO}
+            alt="ARKAD Consciência Financeira"
+            width={512}
+            height={512}
+            className="mx-auto w-14 h-14 object-contain"
+          />
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Recuperação de Acesso
           </h1>
-          <p className="text-xs text-slate-500">Sistema de Acumulação de Patrimônio — SAP</p>
+          <p className="text-xs text-slate-500">{ARKAD_NOME_INSTITUCIONAL}</p>
         </div>
 
         <Card className="border-slate-200 shadow-sm bg-white">

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/card'
 import { toast } from 'sonner'
 import { ShieldCheck, User, Lock, Mail, Users } from 'lucide-react'
+import { ARKAD_MARCA_COMPLETA, ARKAD_SLOGAN, ARKAD_NOME_INSTITUCIONAL } from '@/lib/arkadBrand'
 
 export default function Signup() {
   const [searchParams] = useSearchParams()
@@ -75,16 +76,16 @@ export default function Signup() {
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-600 text-white font-bold text-2xl shadow-md">
-            S
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Sistema de Acumulação de Patrimônio — SAP
-          </h1>
+          <img
+            src={ARKAD_MARCA_COMPLETA}
+            alt="ARKAD Consciência Financeira"
+            width={1024}
+            height={1024}
+            className="mx-auto w-40 md:w-48 h-auto rounded-xl bg-white object-contain shadow-sm ring-1 ring-slate-200"
+          />
+          <h1 className="sr-only">{ARKAD_NOME_INSTITUCIONAL}</h1>
           <p className="text-sm font-semibold text-slate-700">Criar Espaço Familiar</p>
-          <p className="text-xs text-slate-500">
-            Comece a organizar e acumular o patrimônio da sua família
-          </p>
+          <p className="text-xs text-slate-500">{ARKAD_SLOGAN}</p>
         </div>
 
         <Card className="border-slate-200 shadow-sm bg-white">

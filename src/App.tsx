@@ -38,7 +38,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
       <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-teal-400 gap-3">
         <div className="w-10 h-10 border-2 border-teal-400 border-t-transparent rounded-full animate-spin" />
         <span className="text-xs font-semibold text-slate-300">
-          Carregando SAP — Sistema de Acumulação de Patrimônio…
+          Carregando ARKAD Consciência Financeira…
         </span>
       </div>
     )
