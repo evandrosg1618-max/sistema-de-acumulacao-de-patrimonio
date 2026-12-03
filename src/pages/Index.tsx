@@ -54,6 +54,7 @@ import {
   RotateCcw,
   AlertCircle,
   PieChart as PieIcon,
+  Filter,
 } from 'lucide-react'
 import { ModalPagamentoFatura } from '@/components/ModalPagamentoFatura'
 import { ModalEscolhaEscopoSerie, EscopoSerie } from '@/components/ModalEscolhaEscopoSerie'
@@ -917,9 +918,7 @@ export default function Index() {
   // 4f — contas exibidas no card: Set vazio = nenhuma marcada → lista vazia;
   // default (Set vazio inicial) começa mostrando TODAS até o usuário interagir.
   const filtroAtivo = contasSelecionadas.size > 0
-  const contasFiltradas = filtroAtivo
-    ? contas.filter((c) => contasSelecionadas.has(c.id))
-    : contas
+  const contasFiltradas = filtroAtivo ? contas.filter((c) => contasSelecionadas.has(c.id)) : contas
 
   const handleSalvarLancamentoVisaoGeral = async (dados: any, criarOutro = false) => {
     if (!wsId) return
@@ -989,7 +988,9 @@ export default function Index() {
                 <button
                   onClick={() => setOcultarResumo(!ocultarResumo)}
                   className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
-                  aria-label={ocultarResumo ? 'Exibir valores do resumo' : 'Ocultar valores do resumo'}
+                  aria-label={
+                    ocultarResumo ? 'Exibir valores do resumo' : 'Ocultar valores do resumo'
+                  }
                   title={ocultarResumo ? 'Exibir valores' : 'Ocultar valores'}
                 >
                   {ocultarResumo ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1391,11 +1392,17 @@ export default function Index() {
                       onClick={() => setOcultarFaturas(!ocultarFaturas)}
                       className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
                       aria-label={
-                        ocultarFaturas ? 'Exibir valores das faturas' : 'Ocultar valores das faturas'
+                        ocultarFaturas
+                          ? 'Exibir valores das faturas'
+                          : 'Ocultar valores das faturas'
                       }
                       title={ocultarFaturas ? 'Exibir valores' : 'Ocultar valores'}
                     >
-                      {ocultarFaturas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {ocultarFaturas ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
                     </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1403,38 +1410,38 @@ export default function Index() {
                       <div className="text-[11px] font-semibold text-rose-800 uppercase tracking-wider">
                         Total das Faturas
                       </div>
-                    <div className="text-lg font-bold text-rose-600 mt-0.5">
-                      {ocultarFaturas ? '••••••' : formatMoneyBRL(totalDasFaturas)}
+                      <div className="text-lg font-bold text-rose-600 mt-0.5">
+                        {ocultarFaturas ? '••••••' : formatMoneyBRL(totalDasFaturas)}
+                      </div>
+                      <div className="text-[10px] text-rose-700/80 mt-0.5">
+                        Competência {competenciaFiltro}
+                      </div>
                     </div>
-                    <div className="text-[10px] text-rose-700/80 mt-0.5">
-                      Competência {competenciaFiltro}
-                    </div>
-                  </div>
 
-                  <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-100">
-                    <div className="text-[11px] font-semibold text-amber-800 uppercase tracking-wider">
-                      Total comprometido
+                    <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-100">
+                      <div className="text-[11px] font-semibold text-amber-800 uppercase tracking-wider">
+                        Total comprometido
+                      </div>
+                      <div className="text-lg font-bold text-amber-600 mt-0.5">
+                        {ocultarFaturas ? '••••••' : formatMoneyBRL(comprometidoConsolidado)}
+                      </div>
+                      <div className="text-[10px] text-amber-700/80 mt-0.5">
+                        Fatura aberta + parcelas futuras
+                      </div>
                     </div>
-                    <div className="text-lg font-bold text-amber-600 mt-0.5">
-                      {ocultarFaturas ? '••••••' : formatMoneyBRL(comprometidoConsolidado)}
-                    </div>
-                    <div className="text-[10px] text-amber-700/80 mt-0.5">
-                      Fatura aberta + parcelas futuras
-                    </div>
-                  </div>
 
-                  <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-100">
-                    <div className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider">
-                      Limite Total Disponível
-                    </div>
-                    <div className="text-lg font-bold text-emerald-600 mt-0.5">
-                      {ocultarFaturas ? '••••••' : formatMoneyBRL(limiteDisponivelConsolidado)}
-                    </div>
-                    <div className="text-[10px] text-emerald-700/80 mt-0.5">
-                      Descontado o Total comprometido
+                    <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-100">
+                      <div className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider">
+                        Limite Total Disponível
+                      </div>
+                      <div className="text-lg font-bold text-emerald-600 mt-0.5">
+                        {ocultarFaturas ? '••••••' : formatMoneyBRL(limiteDisponivelConsolidado)}
+                      </div>
+                      <div className="text-[10px] text-emerald-700/80 mt-0.5">
+                        Descontado o Total comprometido
+                      </div>
                     </div>
                   </div>
-                </div>
                 </div>
               )
             })()}
