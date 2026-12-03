@@ -670,7 +670,7 @@ export default function Layout() {
           </span>
         </NavLink>
         <NavLink
-          to="/contas"
+          to="/lancamentos"
           translate="no"
           className={({ isActive }) =>
             `flex flex-col items-center gap-0.5 text-[10px] font-medium notranslate ${
@@ -678,23 +678,9 @@ export default function Layout() {
             }`
           }
         >
-          <Wallet className="w-5 h-5 shrink-0" />
+          <ArrowLeftRight className="w-5 h-5 shrink-0" />
           <span className="notranslate" translate="no">
-            Contas
-          </span>
-        </NavLink>
-        <NavLink
-          to="/cartoes"
-          translate="no"
-          className={({ isActive }) =>
-            `flex flex-col items-center gap-0.5 text-[10px] font-medium notranslate ${
-              isActive ? 'text-indigo-700 font-bold' : 'text-slate-500'
-            }`
-          }
-        >
-          <CreditCard className="w-5 h-5 shrink-0" />
-          <span className="notranslate" translate="no">
-            Cartões
+            Lançamentos
           </span>
         </NavLink>
         <NavLink
@@ -712,17 +698,17 @@ export default function Layout() {
           </span>
         </NavLink>
         <NavLink
-          to="/configuracoes"
+          to="/cartoes"
           translate="no"
           className={({ isActive }) =>
             `flex flex-col items-center gap-0.5 text-[10px] font-medium notranslate ${
-              isActive ? 'text-emerald-700 font-bold' : 'text-slate-500'
+              isActive ? 'text-indigo-700 font-bold' : 'text-slate-500'
             }`
           }
         >
-          <Settings className="w-5 h-5 shrink-0" />
+          <CreditCard className="w-5 h-5 shrink-0" />
           <span className="notranslate" translate="no">
-            Ajustes
+            Cartões
           </span>
         </NavLink>
       </nav>
