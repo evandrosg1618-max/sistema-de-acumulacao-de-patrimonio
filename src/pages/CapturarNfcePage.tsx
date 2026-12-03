@@ -263,7 +263,7 @@ function CapturarNfceConteudo() {
     if (!workspaceId) {
       toast({
         title: 'Workspace não identificado',
-        description: 'Reentre no SAP.',
+        description: 'Reentre no ARKAD.',
         variant: 'destructive',
       })
       return

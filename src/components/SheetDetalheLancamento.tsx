@@ -271,7 +271,7 @@ export const SheetDetalheLancamento: React.FC<SheetDetalheLancamentoProps> = ({
             {isAjuste && (
               <LinhaDetalhe rotulo="Tipo de Ajuste">
                 {l.subtipo_ajuste === 'ajuste_tecnico_sap'
-                  ? 'Ajuste Técnico do SAP'
+                  ? 'Ajuste Técnico do ARKAD'
                   : l.subtipo_ajuste === 'ajuste_saldo_conta'
                     ? 'Ajuste do saldo da conta'
                     : 'Ajuste da Fatura do Banco'}

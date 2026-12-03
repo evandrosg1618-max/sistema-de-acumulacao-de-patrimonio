@@ -110,7 +110,7 @@ export function ModalModoVisualizacao({
               </div>
 
               <div className="pt-1 border-t border-slate-100">
-                <p className="font-semibold text-slate-800">Objetivo do SAP:</p>
+                <p className="font-semibold text-slate-800">Objetivo do ARKAD:</p>
                 <p className="text-slate-600 mt-0.5 leading-relaxed">
                   &ldquo;Viver sem dívidas, mas aproveitar a maravilha dos juros compostos:
                   Automaticamente o valor é lançado na Conta Reserva Estratégica a qual é destinada

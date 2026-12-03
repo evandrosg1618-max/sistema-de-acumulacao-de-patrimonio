@@ -1153,7 +1153,7 @@ export function ModalLancamento({
                         />
                         <div className="text-left">
                           <div className="text-xs font-bold text-slate-900">
-                            Ajuste Técnico do SAP
+                            Ajuste Técnico do ARKAD
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5">
                             Arredondamento, conciliação de centavos ou correção de saldo da fatura

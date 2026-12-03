@@ -46,6 +46,7 @@ import { Label } from '@/components/ui/label'
 import { workspaceService } from '@/services/sap'
 import { toast } from 'sonner'
 import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
+import { ARKAD_SIMBOLO, ARKAD_NOME_CURTO, ARKAD_NOME_INSTITUCIONAL } from '@/lib/arkadBrand'
 
 export default function Layout() {
   const {

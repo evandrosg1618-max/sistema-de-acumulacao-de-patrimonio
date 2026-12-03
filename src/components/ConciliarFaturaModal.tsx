@@ -85,9 +85,9 @@ export function ConciliarFaturaModal({
             Conciliação da Fatura
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Compare o valor calculado no SAP com o valor informado pela fatura do banco. A diferença
-            só se resolve por correção de lançamento ou Ajuste confirmado — nunca é aplicada
-            automaticamente.
+            Compare o valor calculado no ARKAD com o valor informado pela fatura do banco. A
+            diferença só se resolve por correção de lançamento ou Ajuste confirmado — nunca é
+            aplicada automaticamente.
           </DialogDescription>
         </DialogHeader>
 
@@ -106,7 +106,7 @@ export function ConciliarFaturaModal({
           </div>
 
           <div>
-            <span className="text-[11px] text-slate-400 block">Valor atual no SAP:</span>
+            <span className="text-[11px] text-slate-400 block">Valor atual no ARKAD:</span>
             <span className="font-bold text-slate-900">{formatMoneyBRL(valorSap)}</span>
           </div>
 
@@ -142,7 +142,7 @@ export function ConciliarFaturaModal({
                 Fatura conciliada ✓
               </p>
               <p className="text-xs text-emerald-800">
-                Valor Banco {formatMoneyBRL(valorSap + diferenca)} • Valor SAP{' '}
+                Valor Banco {formatMoneyBRL(valorSap + diferenca)} • Valor ARKAD{' '}
                 {formatMoneyBRL(valorSap)} • Diferença {formatMoneyBRL(0)}
               </p>
             </div>
@@ -153,7 +153,7 @@ export function ConciliarFaturaModal({
               <p className="text-sm font-bold text-amber-800">Diferença encontrada</p>
               <div className="text-xs text-amber-900 space-y-0.5">
                 <p>Fatura do banco: {formatMoneyBRL(valorSap + diferenca)}</p>
-                <p>Fatura no SAP: {formatMoneyBRL(valorSap)}</p>
+                <p>Fatura no ARKAD: {formatMoneyBRL(valorSap)}</p>
                 <p className="font-bold">
                   Diferença: {diferenca > 0 ? '+' : '−'}
                   {formatMoneyBRL(Math.abs(diferenca))}
@@ -163,7 +163,7 @@ export function ConciliarFaturaModal({
                 <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5 flex items-start gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   Diferença elevada. Verifique primeiro se existe lançamento ausente ou reconhecido
-                  incorretamente antes de criar um Ajuste Técnico SAP.
+                  incorretamente antes de criar um Ajuste Técnico ARKAD.
                 </p>
               )}
               <p className="text-xs text-slate-700">

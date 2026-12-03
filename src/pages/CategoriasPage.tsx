@@ -544,7 +544,7 @@ export default function CategoriasPage() {
               </div>
             </Card>
 
-            {/* Card 2: Ajuste Técnico do SAP */}
+            {/* Card 2: Ajuste Técnico do ARKAD */}
             <Card className="border-slate-200 shadow-sm bg-white overflow-hidden flex flex-col justify-between">
               <div>
                 <div className="p-4 bg-slate-50 border-b border-slate-100 flex items-start justify-between gap-3">
@@ -554,7 +554,7 @@ export default function CategoriasPage() {
                     </div>
                     <div>
                       <h3 className="font-bold text-slate-900 text-sm md:text-base">
-                        Ajuste Técnico do SAP
+                        Ajuste Técnico do ARKAD
                       </h3>
                       <p className="text-xs text-slate-500">
                         Reconciliação técnica de divergências de arredondamento
@@ -569,8 +569,8 @@ export default function CategoriasPage() {
                 <div className="p-4 space-y-3 text-xs">
                   <p className="text-slate-600 leading-relaxed">
                     Utilizado para fechar faturas com centavos divergentes (ex.: fechamento banco R$
-                    1.000,00 × SAP R$ 999,98 decorrente de divisão de parcelas ou arredondamento de
-                    IOF).
+                    1.000,00 × ARKAD R$ 999,98 decorrente de divisão de parcelas ou arredondamento
+                    de IOF).
                   </p>
 
                   <div className="divide-y divide-slate-100 border border-slate-100 rounded-lg p-3 bg-slate-50/50 space-y-2">

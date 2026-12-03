@@ -852,12 +852,12 @@ export function ImportarFaturaPage() {
     toast.success(`Edição aplicada a ${selecionados.length} itens selecionados.`)
   }
 
-  // Efetivação dos selecionados pelo fluxo normal do SAP
+  // Efetivação dos selecionados pelo fluxo normal do ARKAD
   const handleImportarConfirmados = async () => {
     if (!wsId || !sessaoAtual || !user) return
 
     setImportandoFinal(true)
-    startProcessing('Efetivando lançamentos pelo fluxo normal do SAP...')
+    startProcessing('Efetivando lançamentos pelo fluxo normal do ARKAD...')
 
     try {
       const resultado = await faturaImportacaoService.efetivarImportacao({
@@ -870,7 +870,7 @@ export function ImportarFaturaPage() {
 
       if (resultado.sucesso) {
         toast.success(
-          `Importação concluída com sucesso! ${resultado.importados} lançamentos criados no SAP.`,
+          `Importação concluída com sucesso! ${resultado.importados} lançamentos criados no ARKAD.`,
         )
         setSalvouContinuarDepois(true)
         navigate('/cartoes')
@@ -1138,7 +1138,7 @@ export function ImportarFaturaPage() {
           {/* 1. Seleção do Cartão */}
           <div className="space-y-2 max-w-xl">
             <Label className="text-slate-700 text-xs font-semibold">
-              1. Selecione o cartão cadastrado no SAP *
+              1. Selecione o cartão cadastrado no ARKAD *
             </Label>
             {erroCargaCartoes ? (
               <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 space-y-2">

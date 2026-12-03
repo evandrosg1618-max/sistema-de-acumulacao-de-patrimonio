@@ -1969,7 +1969,7 @@ export default function CartoesPage() {
                                                       </Badge>
                                                       <Badge className="bg-slate-100 text-slate-700 border-slate-200 text-[10px] py-0 px-1.5 font-medium">
                                                         {l.subtipo_ajuste === 'ajuste_tecnico_sap'
-                                                          ? 'Técnico SAP'
+                                                          ? 'Técnico ARKAD'
                                                           : 'Banco'}
                                                       </Badge>
                                                     </div>

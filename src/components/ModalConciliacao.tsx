@@ -90,8 +90,8 @@ export function ModalConciliacao({ open, onOpenChange, contas, onSalvar }: Modal
               <span>Conciliação Bancária de Conta</span>
             </DialogTitle>
             <DialogDescription>
-              Compare o saldo no SAP com o extrato do seu banco e ajuste eventuais divergências com
-              auditoria.
+              Compare o saldo no ARKAD com o extrato do seu banco e ajuste eventuais divergências
+              com auditoria.
             </DialogDescription>
           </DialogHeader>
 
@@ -142,7 +142,7 @@ export function ModalConciliacao({ open, onOpenChange, contas, onSalvar }: Modal
             {/* Painel comparativo */}
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500">Saldo no Sistema SAP:</span>
+                <span className="text-slate-500">Saldo no ARKAD:</span>
                 <span className="font-bold text-slate-800">{formatMoneyBRL(saldoSistema)}</span>
               </div>
               <div className="flex items-center justify-between text-xs">

@@ -490,7 +490,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                   </div>
                   <div className="rounded-xl border bg-white p-3">
                     <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
-                      Saldo SAP
+                      Saldo ARKAD
                     </p>
                     <p className="text-sm font-bold text-slate-700 mt-1 tabular-nums">
                       {formatMoneyBRL(saldoSap)}
@@ -855,7 +855,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                       </span>
                     </div>
                     <div className="flex justify-between py-1.5 border-b border-slate-100">
-                      <span className="text-slate-500 text-xs">Saldo SAP na conciliação</span>
+                      <span className="text-slate-500 text-xs">Saldo ARKAD na conciliação</span>
                       <span className="font-medium text-xs">
                         {detalhe.saldo_sistema === null
                           ? '—'

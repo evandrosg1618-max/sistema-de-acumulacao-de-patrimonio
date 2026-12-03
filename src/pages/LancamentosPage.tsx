@@ -1785,7 +1785,7 @@ export default function LancamentosPage() {
                   {filtroSubtipoAjuste === 'ajuste_fatura_banco'
                     ? 'Subtipo: Fatura do Banco'
                     : filtroSubtipoAjuste === 'ajuste_tecnico_sap'
-                      ? 'Subtipo: Técnico do SAP'
+                      ? 'Subtipo: Técnico do ARKAD'
                       : filtroSubtipoAjuste === 'ajuste_saldo_conta'
                         ? 'Subtipo: Saldo da Conta'
                         : 'Todos os Ajustes'}
@@ -1794,7 +1794,7 @@ export default function LancamentosPage() {
               <SelectContent className="bg-white text-slate-900 border-slate-200">
                 <SelectItem value="todos">Todos os Ajustes</SelectItem>
                 <SelectItem value="ajuste_fatura_banco">Ajustes da Fatura do Banco</SelectItem>
-                <SelectItem value="ajuste_tecnico_sap">Ajustes Técnicos do SAP</SelectItem>
+                <SelectItem value="ajuste_tecnico_sap">Ajustes Técnicos do ARKAD</SelectItem>
                 <SelectItem value="ajuste_saldo_conta">Ajustes do Saldo da Conta</SelectItem>
               </SelectContent>
             </Select>
@@ -2192,7 +2192,7 @@ export default function LancamentosPage() {
                                   className="bg-slate-100 text-slate-700 border-slate-200 text-[10px] font-medium px-1.5 py-0"
                                 >
                                   {l.subtipo_ajuste === 'ajuste_tecnico_sap'
-                                    ? 'Ajuste Técnico do SAP'
+                                    ? 'Ajuste Técnico do ARKAD'
                                     : l.subtipo_ajuste === 'ajuste_saldo_conta'
                                       ? 'Ajuste do saldo da conta'
                                       : 'Ajuste da Fatura do Banco'}

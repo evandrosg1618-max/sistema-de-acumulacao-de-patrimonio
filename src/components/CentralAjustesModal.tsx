@@ -123,7 +123,8 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-slate-800">Ajuste de Fatura</p>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                      Ajusta diferenças entre o valor calculado pelo SAP e o apresentado na fatura.
+                      Ajusta diferenças entre o valor calculado pelo ARKAD e o apresentado na
+                      fatura.
                     </p>
                   </div>
                 </div>
@@ -148,7 +149,7 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-slate-800">Ajuste de Saldo Bancário</p>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                      Confere o saldo SAP com o saldo real e registra a diferença.
+                      Confere o saldo ARKAD com o saldo real e registra a diferença.
                     </p>
                   </div>
                 </div>
@@ -165,8 +166,8 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
             <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-start gap-2">
               <Info className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Ajustes são operações especiais de conciliação financeira do SAP. Podem atuar sobre
-                faturas de cartão ou sobre o saldo de contas, conforme o tipo selecionado,
+                Ajustes são operações especiais de conciliação financeira do ARKAD. Podem atuar
+                sobre faturas de cartão ou sobre o saldo de contas, conforme o tipo selecionado,
                 respeitando regras próprias para Resultado e Orçamento.
               </p>
             </div>
