@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import {
@@ -82,6 +82,28 @@ export default function LancamentosPage() {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [faturasMes, setFaturasMes] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+
+  // 4g (Build 3) — preserva a posição de rolagem: captura o scroll antes de
+  // editar-salvar/excluir/pagar/desfazer e restaura após o carregarDados concluir
+  // (a lista remontada volta ao topo). Mesmo padrão do OrcamentosPage.
+  const scrollPosRef = useRef(0)
+
+  const capturarScroll = () => {
+    scrollPosRef.current = window.scrollY
+  }
+
+  const restaurarScrollAposCarregar = () => {
+    const alvo = scrollPosRef.current
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: alvo, behavior: 'instant' as ScrollBehavior })
+      // Segundo frame: cobre remontagens tardias da lista (images/dados).
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - alvo) > 2) {
+          window.scrollTo({ top: alvo, behavior: 'instant' as ScrollBehavior })
+        }
+      })
+    })
+  }
 
   // Filtros conforme modelo da referência visual
   // Opções de data: 'hoje' | 'esta_semana' | 'este_mes' | 'periodo' | 'mes'
@@ -503,6 +525,9 @@ export default function LancamentosPage() {
   const handleSalvarLancamento = async (dados: any, criarOutro = false) => {
     if (!wsId) return
 
+    // 4g — captura a posição ANTES de gravar (a lista remonta do zero após o refetch)
+    capturarScroll()
+
     // Se houve conversão de regime na edição (ex: de fixo para único, único para fixo/parcelado, etc.),
     // executar diretamente a conversão via salvarUnificado / converterRegime sem abrir o modal de escopo de repetição da série antiga!
     const regimeAnterior = lancamentoEmEdicao?.regime || 'unico'
@@ -645,6 +670,7 @@ export default function LancamentosPage() {
         setModalLancamentoOpen(false)
         setLancamentoEmEdicao(null)
         await carregarDados()
+        restaurarScrollAposCarregar()
       } catch (err: any) {
         if (err?.message && err.message.includes('fatura') && err.message.includes('paga')) {
           setBloqueioFaturaInfo({
@@ -666,6 +692,9 @@ export default function LancamentosPage() {
 
   const handleExcluirLancamento = async (l: Lancamento) => {
     if (!wsId) return
+
+    // 4g — captura a posição ANTES de excluir (a lista remonta do zero após o refetch)
+    capturarScroll()
 
     // C1 (Reteste itens 14–16) — Ajuste de Saldo Bancário NÃO possui ciclo de
     // pagamento: nasce 'pago' e por isso o bloqueio de lançamento único pago em
@@ -694,6 +723,7 @@ export default function LancamentosPage() {
               await lancamentoService.deleteComEscopo(l.id, wsId, 'este', user?.id)
               toast.success('Ajuste de saldo excluído — efeito removido do saldo da conta.')
               await carregarDados()
+              restaurarScrollAposCarregar()
             } catch (err: any) {
               toast.error(
                 'Não foi possível excluir o ajuste de saldo — ' +
@@ -797,6 +827,7 @@ export default function LancamentosPage() {
               await lancamentoService.excluirCompraParcelada(wsId, paiId, user?.id)
               toast.success('Compra parcelada excluída e faturas recalculadas!')
               await carregarDados()
+              restaurarScrollAposCarregar()
             } catch (err: any) {
               toast.error(
                 'Não foi possível excluir a compra — ' +
@@ -846,6 +877,7 @@ export default function LancamentosPage() {
             await lancamentoService.deleteComEscopo(l.id, wsId, 'este', user?.id)
             toast.success('Lançamento excluído/estornado com sucesso!')
             await carregarDados()
+            restaurarScrollAposCarregar()
           } catch (err: any) {
             toast.error(
               'Não foi possível excluir o lançamento — ' +
@@ -966,6 +998,7 @@ export default function LancamentosPage() {
         setLancamentoAlvoEscopo(null)
         setDadosEdicaoPendentes(null)
         await carregarDados()
+        restaurarScrollAposCarregar()
       } catch (err: any) {
         toast.error(
           'Não foi possível concluir a ação — ' +
@@ -981,6 +1014,9 @@ export default function LancamentosPage() {
   // (PDF itens 6.a/7): apenas Visualizar/Editar/Excluir, sem ciclo pago/pendente.
   const handleTogglePago = async (l: Lancamento) => {
     if (!wsId) return
+
+    // 4g — captura a posição ANTES de pagar/desfazer (a lista remonta após o refetch)
+    capturarScroll()
 
     // Se estiver em fatura de cartão, não permite toggle manual
     if (l.meio_pagamento_tipo === 'CARTAO' || l.cartao_id) {
@@ -1005,6 +1041,7 @@ export default function LancamentosPage() {
               : 'Pagamento desfeito (saldo estornado).',
           )
           await carregarDados()
+          restaurarScrollAposCarregar()
         } catch (err: any) {
           toast.error(
             'Não foi possível alterar status — ' +

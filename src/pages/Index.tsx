@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import { useGlobalLoading } from '@/contexts/LoadingContext'
 import {
@@ -30,12 +30,11 @@ import {
 import {
   Eye,
   EyeOff,
-  BarChart2,
   TrendingDown,
-  TrendingUp,
-  ArrowRightLeft,
-  FileSpreadsheet,
   Plus,
+  SlidersHorizontal,
+  Calculator,
+  Camera,
   Target,
   CreditCard,
   Wallet,
@@ -83,12 +82,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Checkbox } from '@/components/ui/checkbox'
+import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
 import { toast } from 'sonner'
 
 export default function Index() {
   const { currentWorkspace, profile, user } = useAuth()
   const { isProcessing, runWithLock } = useGlobalLoading()
-  const [ocultarSaldos, setOcultarSaldos] = useState(false)
+  const navigate = useNavigate()
+  // 4a1 (Build 3) — 4 controles independentes de ocultar valores, todos sem
+  // persistência: a página abre OCULTA (••••••) em cada quadro separadamente.
+  const [ocultarResumo, setOcultarResumo] = useState(true)
+  const [ocultarSaldoGeral, setOcultarSaldoGeral] = useState(true)
+  const [ocultarContas, setOcultarContas] = useState(true)
+  const [ocultarFaturas, setOcultarFaturas] = useState(true)
+  // 4f (Build 3) — filtro de contas do card "Minhas Contas": Set de ids; null
+  // até o usuário mexer (default = todas). Afeta SOMENTE a listagem do card;
+  // o Saldo Geral continua somando TODAS as contas.
+  const [contasSelecionadas, setContasSelecionadas] = useState<Set<string>>(new Set())
+  const [popoverContasFiltroOpen, setPopoverContasFiltroOpen] = useState(false)
+  // 4c (Build 3) — modal Capturar/Importar (mesmo componente do menu lateral)
+  const [modalCapturarAberto, setModalCapturarAberto] = useState(false)
   const [contas, setContas] = useState<Conta[]>([])
   const [carteirasDinheiro, setCarteirasDinheiro] = useState<MeioPagamento[]>([])
   const [cartoes, setCartoes] = useState<Cartao[]>([])
@@ -104,6 +119,15 @@ export default function Index() {
     despesaMensal: 0,
     maioresGastos: [],
     totalLancamentos: 0,
+  })
+  // 4a (Build 3) — Resumo do Período em Competência Integral (mesma RPC de LancamentosPage)
+  const [resultadoPeriodoIntegral, setResultadoPeriodoIntegral] = useState({
+    entradas_previstas: 0,
+    saidas_previstas: 0,
+    entradas_efetivadas: 0,
+    saidas_efetivadas: 0,
+    resultado_previsto: 0,
+    resultado_efetivado: 0,
   })
   const [loading, setLoading] = useState(true)
 
@@ -216,21 +240,41 @@ export default function Index() {
 
     setLoading(true)
     try {
-      const [contasList, dinheiroList, cartoesList, orcamentosList, resumo, catsList] =
-        await Promise.all([
-          contaService.list(wsId, false),
-          meioPagamentoService.listDinheiroComSaldo(wsId, true),
-          cartaoService.list(wsId, false),
-          orcamentoService.listByMes(wsId, anoMes),
-          lancamentoRapidoService.getResumoMes(wsId, anoMes),
-          categoriaService.listComSubcategorias(wsId),
-        ])
+      // 4a (Build 3) — Resumo do Período em COMPETÊNCIA INTEGRAL: primeiro e
+      // último dia do mês de `anoMes`, mesma RPC `calcular_regime_competencia_
+      // integral_rpc` usada pela tela de Lançamentos (fonte idêntica). A chamada
+      // getResumoMes é mantida APENAS para alimentar o card "Maiores Gastos".
+      const [anoStr, mesStr] = anoMes.split('-')
+      const anoNum = parseInt(anoStr, 10)
+      const mesNum = parseInt(mesStr, 10)
+      const ultimoDia = new Date(anoNum, mesNum, 0).getDate()
+      const rpcDataInicio = `${anoMes}-01`
+      const rpcDataFim = `${anoMes}-${String(ultimoDia).padStart(2, '0')}`
+
+      const [
+        contasList,
+        dinheiroList,
+        cartoesList,
+        orcamentosList,
+        resumo,
+        catsList,
+        resumoIntegral,
+      ] = await Promise.all([
+        contaService.list(wsId, false),
+        meioPagamentoService.listDinheiroComSaldo(wsId, true),
+        cartaoService.list(wsId, false),
+        orcamentoService.listByMes(wsId, anoMes),
+        lancamentoRapidoService.getResumoMes(wsId, anoMes),
+        categoriaService.listComSubcategorias(wsId),
+        lancamentoService.calcularCompetenciaIntegral(wsId, rpcDataInicio, rpcDataFim),
+      ])
 
       setContas(contasList)
       setCarteirasDinheiro(dinheiroList)
       setCartoes(cartoesList)
       setOrcamentos(orcamentosList)
       setResumoMes(resumo)
+      setResultadoPeriodoIntegral(resumoIntegral)
       setCategorias(catsList)
 
       await carregarFaturasCartoes(cartoesList, competenciaFiltro)
@@ -840,11 +884,42 @@ export default function Index() {
     }, 'Processando alteração da série no banco...')
   }
 
-  // Abrir Modal Completo da Build 2
+  // 4b (Build 3) — botão único "Novo Lançamento": abre o modal completo (já
+  // montado na página) sempre no tipo 'despesa' (o modal permite trocar o tipo).
+  const abrirNovoLancamento = () => {
+    setTipoLancamentoSelecionado('despesa')
+    setModalLancamentoOpen(true)
+  }
+
+  // Ainda usado pelo card "Maiores Gastos" (Lançar Despesa) — mantido.
   const abrirAcaoRapida = (tipo: 'despesa' | 'receita' | 'transferencia') => {
     setTipoLancamentoSelecionado(tipo)
     setModalLancamentoOpen(true)
   }
+
+  // 4f (Build 3) — alternância de uma conta no filtro do card "Minhas Contas"
+  const alternarContaFiltro = (id: string) => {
+    setContasSelecionadas((prev) => {
+      const novo = new Set(prev)
+      if (novo.has(id)) {
+        novo.delete(id)
+      } else {
+        novo.add(id)
+      }
+      return novo
+    })
+  }
+
+  const marcarTodasContasFiltro = (marcar: boolean) => {
+    setContasSelecionadas(marcar ? new Set(contas.map((c) => c.id)) : new Set())
+  }
+
+  // 4f — contas exibidas no card: Set vazio = nenhuma marcada → lista vazia;
+  // default (Set vazio inicial) começa mostrando TODAS até o usuário interagir.
+  const filtroAtivo = contasSelecionadas.size > 0
+  const contasFiltradas = filtroAtivo
+    ? contas.filter((c) => contasSelecionadas.has(c.id))
+    : contas
 
   const handleSalvarLancamentoVisaoGeral = async (dados: any, criarOutro = false) => {
     if (!wsId) return
@@ -903,81 +978,124 @@ export default function Index() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-8">
-            <div>
-              <div className="text-xs text-slate-500 font-medium">Receita mensal</div>
-              <div className="text-base sm:text-lg font-bold text-emerald-600">
-                {ocultarSaldos ? '••••••' : formatMoneyBRL(resumoMes.receitaMensal)}
+          {/* 4a (Build 3) — Resumo do Período em Competência Integral (idêntico
+              ao card da tela de Lançamentos), com olho independente (4a1). */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="min-w-[300px] sm:min-w-[420px]">
+              <div className="flex items-center justify-between gap-3 pb-1.5 border-b border-slate-100 mb-1.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Resumo do Período
+                </span>
+                <button
+                  onClick={() => setOcultarResumo(!ocultarResumo)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                  aria-label={ocultarResumo ? 'Exibir valores do resumo' : 'Ocultar valores do resumo'}
+                  title={ocultarResumo ? 'Exibir valores' : 'Ocultar valores'}
+                >
+                  {ocultarResumo ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="text-xs w-full text-right border-collapse">
+                  <thead>
+                    <tr className="text-[11px] uppercase tracking-wider font-semibold">
+                      <th className="text-left pr-4 w-24"></th>
+                      <th className="px-3 text-[#16A34A]">Entradas</th>
+                      <th className="px-3 text-[#DC2626]">Saídas</th>
+                      <th className="pl-3">Resultado</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    <tr>
+                      <td className="text-left pr-4 py-1 font-medium text-slate-500 text-[11px]">
+                        Previsto
+                      </td>
+                      <td className="px-3 py-1 font-semibold text-[#16A34A]/60">
+                        {ocultarResumo
+                          ? '••••••'
+                          : formatMoneyBRL(resultadoPeriodoIntegral.entradas_previstas)}
+                      </td>
+                      <td className="px-3 py-1 font-semibold text-[#DC2626]/60">
+                        {ocultarResumo
+                          ? '••••••'
+                          : formatMoneyBRL(resultadoPeriodoIntegral.saidas_previstas)}
+                      </td>
+                      <td
+                        className={`pl-3 py-1 font-semibold ${
+                          resultadoPeriodoIntegral.resultado_previsto >= 0
+                            ? 'text-[#2563EB]/60'
+                            : 'text-[#EA580C]/60'
+                        }`}
+                      >
+                        {ocultarResumo
+                          ? '••••••'
+                          : formatMoneyBRL(resultadoPeriodoIntegral.resultado_previsto)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="text-left pr-4 py-1 font-bold text-slate-700 text-[11px]">
+                        Efetivado
+                      </td>
+                      <td className="px-3 py-1 font-bold text-[#16A34A]">
+                        {ocultarResumo
+                          ? '••••••'
+                          : formatMoneyBRL(resultadoPeriodoIntegral.entradas_efetivadas)}
+                      </td>
+                      <td className="px-3 py-1 font-bold text-[#DC2626]">
+                        {ocultarResumo
+                          ? '••••••'
+                          : formatMoneyBRL(resultadoPeriodoIntegral.saidas_efetivadas)}
+                      </td>
+                      <td
+                        className={`pl-3 py-1 font-bold ${
+                          resultadoPeriodoIntegral.resultado_efetivado >= 0
+                            ? 'text-[#2563EB]'
+                            : 'text-[#EA580C]'
+                        }`}
+                      >
+                        {ocultarResumo
+                          ? '••••••'
+                          : formatMoneyBRL(resultadoPeriodoIntegral.resultado_efetivado)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
-
-            <div className="h-8 w-px bg-slate-200" />
-
-            <div>
-              <div className="text-xs text-slate-500 font-medium">Despesa mensal</div>
-              <div className="text-base sm:text-lg font-bold text-rose-600">
-                {ocultarSaldos ? '••••••' : formatMoneyBRL(resumoMes.despesaMensal)}
-              </div>
-            </div>
-
-            <button
-              onClick={() => setOcultarSaldos(!ocultarSaldos)}
-              className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
-              title={ocultarSaldos ? 'Mostrar saldos' : 'Ocultar saldos'}
-            >
-              <BarChart2 className="w-4 h-4" />
-            </button>
           </div>
         </div>
 
-        {/* Direita: Botões de Ação Rápida no modelo Organizze */}
+        {/* Direita: 4b/4c/4d (Build 3) — Novo Lançamento (único), Capturar/Importar e Calculadora */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Despesa */}
-          <button
-            onClick={() => abrirAcaoRapida('despesa')}
-            className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 hover:border-rose-300 hover:bg-rose-50/50 text-slate-700 hover:text-rose-700 text-xs sm:text-sm font-semibold transition shadow-2xs"
+          {/* 4b — botão único verde "Novo Lançamento" (mesmo modal de Lançamentos) */}
+          <Button
+            onClick={abrirNovoLancamento}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs sm:text-sm rounded-xl px-4 py-2 h-9 shadow-sm flex items-center gap-1.5"
           >
-            <div className="w-5 h-5 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
-              <TrendingDown className="w-3 h-3 stroke-[2.5]" />
-            </div>
-            <span>Despesa</span>
-          </button>
+            <Plus className="w-4 h-4" />
+            <span>Novo Lançamento</span>
+          </Button>
 
-          {/* Entrada */}
+          {/* 4c — abre o mesmo modal Capturar/Importar do menu lateral */}
           <button
-            onClick={() => abrirAcaoRapida('receita')}
-            className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50 text-slate-700 hover:text-emerald-700 text-xs sm:text-sm font-semibold transition shadow-2xs"
-          >
-            <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
-              <TrendingUp className="w-3 h-3 stroke-[2.5]" />
-            </div>
-            <span>Entrada</span>
-          </button>
-
-          {/* Transferência */}
-          <button
-            onClick={() => abrirAcaoRapida('transferencia')}
-            className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 hover:border-slate-300 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition shadow-2xs"
-          >
-            <div className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center">
-              <ArrowRightLeft className="w-3 h-3 stroke-[2.5]" />
-            </div>
-            <span>Transferência</span>
-          </button>
-
-          {/* Importar (placeholder da Build futura, desabilitado/informativo) */}
-          <button
-            onClick={() =>
-              toast.info(
-                'Importação bancária (OFX/Open Finance) estará disponível nas próximas builds do PRD.',
-              )
-            }
+            onClick={() => setModalCapturarAberto(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 hover:border-blue-300 hover:bg-blue-50/50 text-slate-700 hover:text-blue-700 text-xs sm:text-sm font-semibold transition shadow-2xs"
           >
             <div className="w-5 h-5 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
-              <FileSpreadsheet className="w-3 h-3 stroke-[2.5]" />
+              <Camera className="w-3 h-3 stroke-[2.5]" />
             </div>
-            <span>Importar</span>
+            <span>Capturar/Importar</span>
+          </button>
+
+          {/* 4d — navega para a Calculadora Pix x Cartão (rota existente) */}
+          <button
+            onClick={() => navigate('/calculadora')}
+            className="flex items-center gap-2 px-4 py-2 rounded-full border border-slate-200 hover:border-violet-300 hover:bg-violet-50/50 text-slate-700 hover:text-violet-700 text-xs sm:text-sm font-semibold transition shadow-2xs"
+          >
+            <div className="w-5 h-5 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center">
+              <Calculator className="w-3 h-3 stroke-[2.5]" />
+            </div>
+            <span>Calculadora Pix x Cartão</span>
           </button>
         </div>
       </div>
@@ -993,26 +1111,82 @@ export default function Index() {
               <div>
                 <div className="text-xs text-slate-500 font-medium">Saldo geral</div>
                 <div className="text-2xl font-bold text-slate-900 tracking-tight">
-                  {ocultarSaldos ? '••••••••' : formatMoneyBRL(saldoGeral)}
+                  {ocultarSaldoGeral ? '••••••••' : formatMoneyBRL(saldoGeral)}
                 </div>
               </div>
             </div>
 
             <button
-              onClick={() => setOcultarSaldos(!ocultarSaldos)}
+              onClick={() => setOcultarSaldoGeral(!ocultarSaldoGeral)}
               className="text-slate-400 hover:text-slate-600 p-1"
-              title={ocultarSaldos ? 'Exibir saldo' : 'Ocultar saldo'}
+              title={ocultarSaldoGeral ? 'Exibir saldo' : 'Ocultar saldo'}
+              aria-label={ocultarSaldoGeral ? 'Exibir saldo geral' : 'Ocultar saldo geral'}
             >
-              {ocultarSaldos ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              {ocultarSaldoGeral ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
           </div>
 
-          {/* Minhas Contas */}
+          {/* 4f (Build 3) — Minhas Contas: título com filtro (Popover de checkboxes).
+              O filtro afeta SOMENTE a listagem do card; o Saldo Geral acima continua
+              somando TODAS as contas. */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-emerald-600" />
-                <h2 className="text-sm font-bold text-slate-800">Minhas contas</h2>
+                <Popover open={popoverContasFiltroOpen} onOpenChange={setPopoverContasFiltroOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-emerald-700 transition rounded-md px-1 py-0.5 -mx-1 hover:bg-emerald-50/60"
+                      aria-label="Filtrar contas exibidas no card"
+                      title="Filtrar contas exibidas"
+                    >
+                      <span>Minhas contas</span>
+                      <Filter className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-64 p-3 bg-white border-slate-200 shadow-lg"
+                  >
+                    <div className="text-xs font-bold text-slate-700 pb-2 border-b border-slate-100">
+                      Contas exibidas no card
+                    </div>
+                    <div className="py-2 space-y-0.5 max-h-56 overflow-y-auto">
+                      {contas.map((c) => (
+                        <label
+                          key={c.id}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1.5 px-1 rounded-lg hover:bg-slate-50"
+                        >
+                          <Checkbox
+                            checked={contasSelecionadas.size > 0 && contasSelecionadas.has(c.id)}
+                            onCheckedChange={() => alternarContaFiltro(c.id)}
+                            aria-label={`Exibir conta ${c.nome}`}
+                          />
+                          <span className="truncate">{c.nome}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-[11px] text-slate-600"
+                        onClick={() => marcarTodasContasFiltro(true)}
+                      >
+                        Marcar todas
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-[11px] text-slate-600"
+                        onClick={() => marcarTodasContasFiltro(false)}
+                      >
+                        Desmarcar todas
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
               </div>
               <Link
                 to="/contas"
@@ -1037,8 +1211,14 @@ export default function Index() {
                     </Button>
                   </Link>
                 </div>
+              ) : contasFiltradas.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <p className="text-xs text-slate-400">
+                    Nenhuma conta selecionada no filtro do título.
+                  </p>
+                </div>
               ) : (
-                contas.map((conta) => {
+                contasFiltradas.map((conta) => {
                   const isNegativo = (conta.saldo_atual || 0) < 0
                   return (
                     <div
@@ -1065,7 +1245,7 @@ export default function Index() {
                           isNegativo ? 'text-rose-600' : 'text-blue-600'
                         }`}
                       >
-                        {ocultarSaldos ? '••••••' : formatMoneyBRL(conta.saldo_atual)}
+                        {ocultarContas ? '••••••' : formatMoneyBRL(conta.saldo_atual)}
                       </div>
                     </div>
                   )
@@ -1074,12 +1254,23 @@ export default function Index() {
             </div>
           </div>
 
-          {/* Carteira / Dinheiro em Espécie (EXIBIDO ABAIXO DE MINHAS CONTAS CONFORME PEDIDO) */}
+          {/* Carteira / Dinheiro em Espécie (EXIBIDO ABAIXO DE MINHAS CONTAS CONFORME PEDIDO;
+              4a1 — mesmo olho independente do card Minhas Contas) */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Banknote className="w-4 h-4 text-emerald-600" />
                 <h2 className="text-sm font-bold text-slate-800">Carteira & Dinheiro em Espécie</h2>
+                <button
+                  onClick={() => setOcultarContas(!ocultarContas)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                  aria-label={
+                    ocultarContas ? 'Exibir valores das carteiras' : 'Ocultar valores das carteiras'
+                  }
+                  title={ocultarContas ? 'Exibir valores' : 'Ocultar valores'}
+                >
+                  {ocultarContas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -1160,7 +1351,7 @@ export default function Index() {
                                 : 'text-slate-600'
                           }`}
                         >
-                          {ocultarSaldos ? '••••••' : formatMoneyBRL(saldo)}
+                          {ocultarContas ? '••••••' : formatMoneyBRL(saldo)}
                         </div>
                       </div>
                     </div>
@@ -1194,13 +1385,26 @@ export default function Index() {
               )
 
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs">
-                  <div className="p-3 bg-rose-50/70 rounded-xl border border-rose-100">
-                    <div className="text-[11px] font-semibold text-rose-800 uppercase tracking-wider">
-                      Total das Faturas
-                    </div>
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+                  <div className="flex justify-end">
+                    <button
+                      onClick={() => setOcultarFaturas(!ocultarFaturas)}
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                      aria-label={
+                        ocultarFaturas ? 'Exibir valores das faturas' : 'Ocultar valores das faturas'
+                      }
+                      title={ocultarFaturas ? 'Exibir valores' : 'Ocultar valores'}
+                    >
+                      {ocultarFaturas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3 bg-rose-50/70 rounded-xl border border-rose-100">
+                      <div className="text-[11px] font-semibold text-rose-800 uppercase tracking-wider">
+                        Total das Faturas
+                      </div>
                     <div className="text-lg font-bold text-rose-600 mt-0.5">
-                      {ocultarSaldos ? '••••••' : formatMoneyBRL(totalDasFaturas)}
+                      {ocultarFaturas ? '••••••' : formatMoneyBRL(totalDasFaturas)}
                     </div>
                     <div className="text-[10px] text-rose-700/80 mt-0.5">
                       Competência {competenciaFiltro}
@@ -1212,7 +1416,7 @@ export default function Index() {
                       Total comprometido
                     </div>
                     <div className="text-lg font-bold text-amber-600 mt-0.5">
-                      {ocultarSaldos ? '••••••' : formatMoneyBRL(comprometidoConsolidado)}
+                      {ocultarFaturas ? '••••••' : formatMoneyBRL(comprometidoConsolidado)}
                     </div>
                     <div className="text-[10px] text-amber-700/80 mt-0.5">
                       Fatura aberta + parcelas futuras
@@ -1224,12 +1428,13 @@ export default function Index() {
                       Limite Total Disponível
                     </div>
                     <div className="text-lg font-bold text-emerald-600 mt-0.5">
-                      {ocultarSaldos ? '••••••' : formatMoneyBRL(limiteDisponivelConsolidado)}
+                      {ocultarFaturas ? '••••••' : formatMoneyBRL(limiteDisponivelConsolidado)}
                     </div>
                     <div className="text-[10px] text-emerald-700/80 mt-0.5">
                       Descontado o Total comprometido
                     </div>
                   </div>
+                </div>
                 </div>
               )
             })()}
@@ -1331,7 +1536,7 @@ export default function Index() {
                               <span>Vence dia {cartao.dia_vencimento}</span>
                               <span>•</span>
                               <span>
-                                Limite: {ocultarSaldos ? '•••' : formatMoneyBRL(cartao.limite)}
+                                Limite: {ocultarFaturas ? '•••' : formatMoneyBRL(cartao.limite)}
                               </span>
                             </div>
                           </div>
@@ -1340,7 +1545,7 @@ export default function Index() {
                         <div className="flex flex-wrap items-center justify-between gap-3 self-end sm:self-auto sm:flex-nowrap sm:justify-end w-full sm:w-auto">
                           <div className="text-right">
                             <div className="font-bold text-xs md:text-sm text-rose-600">
-                              {ocultarSaldos
+                              {ocultarFaturas
                                 ? '••••••'
                                 : formatMoneyBRL(resumo?.saldoDevedor ?? fatura)}
                             </div>
@@ -2055,6 +2260,17 @@ export default function Index() {
         confirmText={modalConfirmacaoConfig.confirmText}
         cancelText={modalConfirmacaoConfig.cancelText}
         onConfirm={modalConfirmacaoConfig.onConfirm}
+      />
+
+      {/* 4c (Build 3) — Capturar/Importar na Início: MESMO modal do menu lateral
+          (Layout), navega para Capturar NFC-e / Importar Fatura */}
+      <ModalCapturarImportar
+        aberto={modalCapturarAberto}
+        onFechar={() => setModalCapturarAberto(false)}
+        onIrPara={(destino) => {
+          setModalCapturarAberto(false)
+          navigate(destino)
+        }}
       />
 
       {/* PARTE B (0.0.162) — CENTRAL DE AJUSTES NA INÍCIO: aberta pelo botão
