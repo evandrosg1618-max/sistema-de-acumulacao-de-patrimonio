@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import { useGlobalLoading } from '@/contexts/LoadingContext'
@@ -87,6 +87,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Checkbox } from '@/components/ui/checkbox'
 import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
 import { toast } from 'sonner'
+import {
+  somarTotaisFaturas,
+  valorFaturaExibido as valorExibicaoFatura,
+} from '@/lib/totaisFaturasCompetencia'
 
 export default function Index() {
   const { currentWorkspace, profile, user } = useAuth()
@@ -718,7 +722,7 @@ export default function Index() {
 
   // Build C 3.2 — Totais Pago / A pagar da competência do TÍTULO: helper
   // compartilhado com o menu Cartões (mesma fonte, mesma regra).
-  const { totalPagoFaturas, totalAPagarFaturas } = useMemo(
+  const { totalPago: totalPagoFaturas, totalAPagar: totalAPagarFaturas } = useMemo(
     () => somarTotaisFaturas(cartoes, resumosFatura),
     [cartoes, resumosFatura],
   )
