@@ -103,6 +103,11 @@ export default function Index() {
   // o Saldo Geral continua somando TODAS as contas.
   const [contasSelecionadas, setContasSelecionadas] = useState<Set<string>>(new Set())
   const [popoverContasFiltroOpen, setPopoverContasFiltroOpen] = useState(false)
+  // Build B 2.2 — Card "Saldo das contas": seleção PRÓPRIA (Set de ids; Set vazio =
+  // nada escolhido → estado vazio convidando, NUNCA R$ 0,00), com persistência em
+  // localStorage por usuário+workspace (o card volta como foi deixado).
+  const [contasSelecionadasSaldo, setContasSelecionadasSaldo] = useState<Set<string>>(new Set())
+  const [popoverSaldoContasOpen, setPopoverSaldoContasOpen] = useState(false)
   // 4c (Build 3) — modal Capturar/Importar (mesmo componente do menu lateral)
   const [modalCapturarAberto, setModalCapturarAberto] = useState(false)
   const [contas, setContas] = useState<Conta[]>([])
@@ -204,6 +209,28 @@ export default function Index() {
   const anoMes = getCurrentAnoMes()
   const wsId =
     currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
+
+  // Build B 2.2 — chave de persistência da seleção do card "Saldo das contas",
+  // por usuário+workspace. Regerada a cada render; barata e determinística.
+  const chaveSaldoContas = user?.id
+    ? `arkad_saldo_contas_selecao:${user.id}:${wsId || 'sem-workspace'}`
+    : null
+
+  // Carrega a seleção salva quando a chave fica disponível (login/workspace prontos).
+  useEffect(() => {
+    if (!chaveSaldoContas) return
+    try {
+      const bruto = localStorage.getItem(chaveSaldoContas)
+      const ids: unknown = bruto ? JSON.parse(bruto) : []
+      setContasSelecionadasSaldo(
+        Array.isArray(ids)
+          ? new Set(ids.filter((x): x is string => typeof x === 'string'))
+          : new Set(),
+      )
+    } catch {
+      setContasSelecionadasSaldo(new Set())
+    }
+  }, [chaveSaldoContas])
 
   // Item 1 (0.0.166): carrega a fatura de cada cartão na competência em exibição,
   // para o quadro "Total das Faturas" (soma das faturas de cartão da competência —
@@ -715,6 +742,71 @@ export default function Index() {
   const saldoContas = contas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
   const saldoDinheiroTotal = carteirasDinheiro.reduce((acc, d) => acc + (d.saldo_atual || 0), 0)
   const saldoGeral = saldoContas + saldoDinheiroTotal
+
+  // Build B 2.2 — Saldo das contas selecionadas (MESMA fonte: contas.saldo_atual,
+  // o campo persistido já usado no card "Minhas Contas"/Saldo Geral; sem rotina
+  // paralela). Set vazio = estado vazio, nunca tratado como R$ 0,00.
+  const saldoContasSelecionadas = contas
+    .filter((c) => contasSelecionadasSaldo.has(c.id))
+    .reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
+
+  // Build B 2.2 — grava a seleção a cada mudança (após a chave existir).
+  const alternarContaSaldo = (id: string) => {
+    if (!chaveSaldoContas) return
+    setContasSelecionadasSaldo((prev) => {
+      const novo = new Set(prev)
+      if (novo.has(id)) {
+        novo.delete(id)
+      } else {
+        novo.add(id)
+      }
+      try {
+        localStorage.setItem(chaveSaldoContas, JSON.stringify([...novo]))
+      } catch (e) {
+        console.warn('Não foi possível salvar a seleção de contas:', e)
+      }
+      return novo
+    })
+  }
+
+  const limparSelecaoSaldoContas = () => {
+    if (!chaveSaldoContas) return
+    setContasSelecionadasSaldo(new Set())
+    try {
+      localStorage.removeItem(chaveSaldoContas)
+    } catch (e) {
+      console.warn('Não foi possível limpar a seleção de contas:', e)
+    }
+  }
+
+  const marcarTodasSaldoContas = (marcar: boolean) => {
+    if (!chaveSaldoContas) return
+    const novo = marcar ? new Set(contas.map((c) => c.id)) : new Set<string>()
+    setContasSelecionadasSaldo(novo)
+    try {
+      if (marcar) localStorage.setItem(chaveSaldoContas, JSON.stringify([...novo]))
+      else localStorage.removeItem(chaveSaldoContas)
+    } catch (e) {
+      console.warn('Não foi possível salvar a seleção de contas:', e)
+    }
+  }
+
+  // Build B 2.1 — Totais Pago / A pagar da competência do TÍTULO: MESMA FONTE dos
+  // valores existentes do card (resumo por cartão da competência —
+  // getResumoFaturaCompetencia). "Total pago" soma totalPago das faturas com status
+  // Paga; "Total a pagar" soma o saldoDevedor das pendentes (aberta/fechada/
+  // pago_parcial), herdando a lógica existente de pendência parcial. Nenhum
+  // lançamento novo é gerado; recarrega junto com o dashboard (pagar/estornar).
+  const totalPagoFaturas = cartoes.reduce((acc, c) => {
+    const r = resumosFatura[c.id]
+    if (!r || r.status !== 'paga') return acc
+    return acc + Number(r.totalPago ?? 0)
+  }, 0)
+  const totalAPagarFaturas = cartoes.reduce((acc, c) => {
+    const r = resumosFatura[c.id]
+    if (!r || r.status === 'paga') return acc
+    return acc + Number(r.saldoDevedor ?? 0)
+  }, 0)
 
   // Abrir Modal de Carteira em Espécie
   const abrirNovaCarteira = () => {
@@ -1362,6 +1454,256 @@ export default function Index() {
             </div>
           </div>
 
+          {/* Build B 2.2 — Card "Saldo das contas": o PRÓPRIO TÍTULO é o botão que
+              abre o seletor de contas (modelo do filtro do título "Minhas contas").
+              Seleção múltipla, alterável a qualquer momento; NADA pré-selecionado;
+              sem seleção = estado vazio convidando a escolher (NUNCA R$ 0,00).
+              Mesma fonte de saldo do sistema: contas.saldo_atual (persistido). */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-blue-600" />
+                <Popover open={popoverSaldoContasOpen} onOpenChange={setPopoverSaldoContasOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-blue-700 transition rounded-md px-1 py-0.5 -mx-1 hover:bg-blue-50/60"
+                      aria-label="Selecionar contas do card Saldo das contas"
+                      title="Selecionar contas"
+                    >
+                      <span>Saldo das contas</span>
+                      <Filter className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-72 p-3 bg-white border-slate-200 shadow-lg"
+                  >
+                    <div className="text-xs font-bold text-slate-700 pb-2 border-b border-slate-100">
+                      Contas do card Saldo das contas
+                    </div>
+                    {contas.length === 0 ? (
+                      <p className="py-3 text-xs text-slate-400 text-center">
+                        Nenhuma conta cadastrada ainda.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="py-2 space-y-0.5 max-h-56 overflow-y-auto">
+                          {contas.map((c) => (
+                            <label
+                              key={c.id}
+                              className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1.5 px-1 rounded-lg hover:bg-slate-50"
+                            >
+                              <Checkbox
+                                checked={contasSelecionadasSaldo.has(c.id)}
+                                onCheckedChange={() => alternarContaSaldo(c.id)}
+                                aria-label={`Selecionar conta ${c.nome}`}
+                              />
+                              <span className="truncate flex-1">{c.nome}</span>
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                {ocultarContas ? '••••••' : formatMoneyBRL(c.saldo_atual || 0)}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-[11px] text-slate-600"
+                            onClick={() => marcarTodasSaldoContas(true)}
+                          >
+                            Marcar todas
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-[11px] text-slate-600"
+                            onClick={limparSelecaoSaldoContas}
+                          >
+                            Desmarcar todas
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                  </PopoverContent>
+                </Popover>
+                <button
+                  onClick={() => setOcultarContas(!ocultarContas)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                  aria-label={
+                    ocultarContas
+                      ? 'Exibir valores do saldo das contas'
+                      : 'Ocultar valores do saldo das contas'
+                  }
+                  title={ocultarContas ? 'Exibir valores' : 'Ocultar valores'}
+                >
+                  {ocultarContas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {contasSelecionadasSaldo.size === 0 ? (
+              <div className="p-6 text-center space-y-1">
+                <p className="text-xs text-slate-400">
+                  Nenhuma conta selecionada. Toque no título "Saldo das contas" para escolher as
+                  contas que deseja somar.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {contas
+                  .filter((c) => contasSelecionadasSaldo.has(c.id))
+                  .map((conta) => {
+                    const saldo = conta.saldo_atual || 0
+                    const isNegativo = saldo < 0
+                    return (
+                      <div
+                        key={conta.id}
+                        className="p-3.5 px-5 flex items-center justify-between hover:bg-slate-50/70 transition"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-2xs"
+                            style={{ backgroundColor: conta.cor || '#10B981' }}
+                          >
+                            <Landmark className="w-4 h-4" />
+                          </div>
+                          <div className="text-xs md:text-sm font-semibold text-slate-800">
+                            {conta.nome}
+                          </div>
+                        </div>
+                        <div
+                          className={`text-xs md:text-sm font-bold ${
+                            isNegativo ? 'text-rose-600' : 'text-blue-600'
+                          }`}
+                        >
+                          {ocultarContas ? '••••••' : formatMoneyBRL(saldo)}
+                        </div>
+                      </div>
+                    )
+                  })}
+                <div className="px-5 py-3 bg-slate-50/60 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-600">
+                    Total selecionado ({contasSelecionadasSaldo.size})
+                  </span>
+                  <span className="text-sm font-bold text-slate-900">
+                    {ocultarContas ? '••••••' : formatMoneyBRL(saldoContasSelecionadas)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Build B 2.2 — SALDO DAS CONTAS: o PRÓPRIO TÍTULO é o botão que abre o
+              seletor de contas (modelo do filtro "Minhas contas" acima). Seleção
+              múltipla, NENHUMA conta pré-selecionada; sem seleção = estado vazio
+              discreto NUNCA interpretado como R$ 0,00. Saldo SOMADO dos saldos
+              persistidos das contas escolhidas (mesma fonte contas.saldo_atual);
+              seleção persistida em localStorage por usuário+workspace. */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-blue-600" />
+                <Popover open={popoverSaldoContasOpen} onOpenChange={setPopoverSaldoContasOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex items-center gap-1.5 text-sm font-bold text-slate-800 hover:text-blue-700 transition rounded-md px-1 py-0.5 -mx-1 hover:bg-blue-50/60"
+                      aria-label="Selecionar contas para somar o saldo"
+                      title="Selecionar contas"
+                    >
+                      <span>Saldo das contas</span>
+                      <Filter className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-64 p-3 bg-white border-slate-200 shadow-lg"
+                  >
+                    <div className="text-xs font-bold text-slate-700 pb-2 border-b border-slate-100">
+                      Contas incluídas no saldo
+                    </div>
+                    <div className="py-2 space-y-0.5 max-h-56 overflow-y-auto">
+                      {contas.map((c) => (
+                        <label
+                          key={c.id}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1.5 px-1 rounded-lg hover:bg-slate-50"
+                        >
+                          <Checkbox
+                            checked={contasSelecionadasSaldo.has(c.id)}
+                            onCheckedChange={() => alternarContaSaldo(c.id)}
+                            aria-label={`Incluir conta ${c.nome} no saldo`}
+                          />
+                          <span className="truncate">{c.nome}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-[11px] text-slate-600"
+                        onClick={() => marcarTodasSaldoContas(true)}
+                      >
+                        Marcar todas
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-[11px] text-slate-600"
+                        onClick={() => marcarTodasSaldoContas(false)}
+                      >
+                        Desmarcar todas
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+              <button
+                onClick={() => setOcultarContas(!ocultarContas)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                aria-label={
+                  ocultarContas
+                    ? 'Exibir valores do saldo das contas'
+                    : 'Ocultar valores do saldo das contas'
+                }
+                title={ocultarContas ? 'Exibir valores' : 'Ocultar valores'}
+              >
+                {ocultarContas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {contasSelecionadasSaldo.size === 0 ? (
+              <div className="p-6 text-center space-y-1">
+                <p className="text-xs text-slate-400">
+                  Toque em “Saldo das contas” para escolher as contas a somar.
+                </p>
+              </div>
+            ) : (
+              <div className="p-4 px-5 flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-1.5 h-8 rounded-full bg-blue-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs text-slate-500 font-medium truncate">
+                      {contas
+                        .filter((c) => contasSelecionadasSaldo.has(c.id))
+                        .map((c) => c.nome)
+                        .join(' + ')}
+                    </div>
+                    <div
+                      className={`text-xl font-bold tracking-tight ${
+                        saldoContasSelecionadas < 0 ? 'text-rose-600' : 'text-slate-900'
+                      }`}
+                    >
+                      {ocultarContas ? '••••••••' : formatMoneyBRL(saldoContasSelecionadas)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* TOTAL CONSOLIDADO DE CARTÕES (3 INDICADORES: PRÓXIMA FATURA A VENCER, TOTAL COMPROMETIDO, LIMITE DISPONÍVEL) */}
           {cartoes.length > 0 &&
             (() => {
@@ -1412,6 +1754,25 @@ export default function Index() {
                       </div>
                       <div className="text-lg font-bold text-rose-600 mt-0.5">
                         {ocultarFaturas ? '••••••' : formatMoneyBRL(totalDasFaturas)}
+                      </div>
+                      {/* Build B 2.1 — linhas abaixo dos valores existentes (intocados) */}
+                      <div className="mt-1.5 pt-1.5 border-t border-rose-200/60 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-emerald-700">
+                            Total pago
+                          </span>
+                          <span className="text-[11px] font-bold text-emerald-700">
+                            {ocultarFaturas ? '••••••' : formatMoneyBRL(totalPagoFaturas)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-rose-700">
+                            Total a pagar
+                          </span>
+                          <span className="text-[11px] font-bold text-rose-700">
+                            {ocultarFaturas ? '••••••' : formatMoneyBRL(totalAPagarFaturas)}
+                          </span>
+                        </div>
                       </div>
                       <div className="text-[10px] text-rose-700/80 mt-0.5">
                         Competência {competenciaFiltro}
