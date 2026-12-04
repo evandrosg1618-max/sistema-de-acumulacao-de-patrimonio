@@ -11,9 +11,6 @@ import {
   ChevronRight,
   Target,
   Copy,
-  Layers,
-  ArrowUpRight,
-  TrendingDown,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { orcamentoService } from '@/services/sap'
@@ -56,6 +53,17 @@ export const getBarraConsumoHex = (pct: number) => {
   return '#10B981'
 }
 
+// Build A (1.2): versão SUAVE das cores de consumo, usada apenas nas barras do
+// Card 7 (categorias ~5px e subcategorias ~3px). Mesmas faixas de percentual
+// (>70 vermelho, >50 amarelo, resto verde), tonalidades menos saturadas.
+// A barra geral (Card 4), o card Despesas e o dropdown do Card 5 continuam
+// usando getBarraConsumoClass — nada do homologado muda.
+export const getBarraConsumoSuaveClass = (pct: number) => {
+  if (pct > 70) return 'bg-rose-400'
+  if (pct > 50) return 'bg-amber-400'
+  return 'bg-emerald-400'
+}
+
 export default function OrcamentosPage() {
   const { currentWorkspace, user } = useAuth()
   const [anoMes, setAnoMes] = useState(getCurrentAnoMes())
@@ -85,6 +93,15 @@ export default function OrcamentosPage() {
   // "Por natureza" (Todas / Consumo / Patrimonial)
   const [filtroClassificacao, setFiltroClassificacao] = useState<string>('todas')
   const [filtroNatureza, setFiltroNatureza] = useState<string>('todas')
+
+  // Build A (1.4): filtro de subcategorias por limite — 'todas' (Mostrar todas,
+  // padrão) | 'com' (Com limite definido) | 'sem' (Sem limite definido).
+  // Mesmo critério de "tem limite" do sistema: limite_definido > 0 OU
+  // valor_recorrente_periodo > 0, por SUBCATEGORIA/competência.
+  const [filtroLimite, setFiltroLimite] = useState<'todas' | 'com' | 'sem'>('todas')
+
+  // Build A (1.5): categorias recolhidas (estado apenas visual — nenhum cálculo muda)
+  const [categoriasRecolhidas, setCategoriasRecolhidas] = useState<Set<string>>(new Set())
 
   // Requisito 9: Estado do Card Meta de Poupança (RPC atômica no banco)
   const [metaPoupancaDados, setMetaPoupancaDados] = useState<MetaPoupancaDados | null>(null)
@@ -424,7 +441,9 @@ export default function OrcamentosPage() {
     }
 
     // Filtro por classificação e por natureza (Requisito 9.9)
-    if (filtroClassificacao !== 'todas' || filtroNatureza !== 'todas') {
+    // Build A (1.4): filtro por limite combinado na MESMA passada, de forma que
+    // combine com todos os filtros existentes (categoria, 9.9 e lupa).
+    if (filtroClassificacao !== 'todas' || filtroNatureza !== 'todas' || filtroLimite !== 'todas') {
       list = list
         .map((cat) => {
           const subsFiltradas = (cat.subcategorias || []).filter((sub: any) => {
@@ -435,7 +454,13 @@ export default function OrcamentosPage() {
             const matchNat =
               filtroNatureza === 'todas' ||
               (sub.natureza && sub.natureza.toLowerCase() === filtroNatureza.toLowerCase())
-            return matchClass && matchNat
+            // Mesmo critério homologado de "tem limite": limite_definido > 0 OU
+            // valor_recorrente_periodo > 0 (por subcategoria/competência)
+            const temLimite =
+              (sub.limite_definido || 0) > 0 || (sub.valor_recorrente_periodo ?? 0) > 0
+            const matchLimite =
+              filtroLimite === 'todas' || (filtroLimite === 'com' ? temLimite : !temLimite)
+            return matchClass && matchNat && matchLimite
           })
 
           if (subsFiltradas.length > 0) {
@@ -481,6 +506,7 @@ export default function OrcamentosPage() {
     buscaTextoDebounced,
     filtroClassificacao,
     filtroNatureza,
+    filtroLimite,
   ])
 
   // Build 4 (5b) — Soma dos LIMITES EFETIVOS das subcategorias com limite,
@@ -535,8 +561,10 @@ export default function OrcamentosPage() {
   const somaItensFiltrados = useMemo(() => {
     let soma = 0
     let itens = 0
+    let exibidos = 0
     categoriasExibicao.forEach((cat) => {
       ;(cat.subcategorias || []).forEach((sub: any) => {
+        exibidos++
         const limiteEfetivo =
           (sub.limite_definido || 0) > 0 ? sub.limite_definido : sub.valor_recorrente_periodo || 0
         if (limiteEfetivo > 0) {
@@ -545,8 +573,23 @@ export default function OrcamentosPage() {
         }
       })
     })
-    return { soma, itens }
+    // Build A (1.4): exibidos = subcategorias na lista exibida (qualquer
+    // combinação de filtros). O card reflete a lista: com "Sem limite definido",
+    // por exemplo, soma e itens são 0 e o card mostra R$ 0,00 (0 itens).
+    return { soma, itens, exibidos }
   }, [categoriasExibicao])
+
+  // Build A (1.5): expandir/recolher subcategorias — apenas visual.
+  const alternarCategoria = (catId: string) => {
+    setCategoriasRecolhidas((prev) => {
+      const next = new Set(prev)
+      if (next.has(catId)) next.delete(catId)
+      else next.add(catId)
+      return next
+    })
+  }
+  const expandirTodas = () => setCategoriasRecolhidas(new Set())
+  const recolherTodas = () => setCategoriasRecolhidas(new Set(categoriasExibicao.map((c) => c.id)))
 
   // Verificação de tela vazia:
   // Se não tem limites definidos e o usuário NÃO clicou em "Definir limite de gastos"
@@ -908,14 +951,31 @@ export default function OrcamentosPage() {
                     <option value="Patrimonial">Patrimonial</option>
                   </select>
                 </div>
+
+                {/* Build A (1.4): Filtro de subcategorias por limite */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500">Limite:</span>
+                  <select
+                    value={filtroLimite}
+                    onChange={(e) => setFiltroLimite(e.target.value as 'todas' | 'com' | 'sem')}
+                    className="h-7 text-[11px] rounded-lg border border-slate-200 bg-white px-2 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  >
+                    <option value="todas">Mostrar todas</option>
+                    <option value="com">Com limite definido</option>
+                    <option value="sem">Sem limite definido</option>
+                  </select>
+                </div>
               </div>
 
-              {(filtroClassificacao !== 'todas' || filtroNatureza !== 'todas') && (
+              {(filtroClassificacao !== 'todas' ||
+                filtroNatureza !== 'todas' ||
+                filtroLimite !== 'todas') && (
                 <button
                   type="button"
                   onClick={() => {
                     setFiltroClassificacao('todas')
                     setFiltroNatureza('todas')
+                    setFiltroLimite('todas')
                   }}
                   className="text-[11px] text-emerald-700 hover:underline font-semibold"
                 >
@@ -927,8 +987,10 @@ export default function OrcamentosPage() {
 
           {/* Build 4 (5c) — Soma dos itens FILTRADOS (logo abaixo do card de
               filtros, antes do Card 7). Reflete exatamente o que está exibido
-              (categoriasExibicao), somando apenas as subcategorias. */}
-          {somaItensFiltrados.itens > 0 && (
+              (categoriasExibicao), somando apenas as subcategorias.
+              Build A (1.4): agora também reflete o filtro de limite — o card
+              aparece sempre que a lista exibida tiver ao menos uma subcategoria. */}
+          {somaItensFiltrados.exibidos > 0 && (
             <div className="bg-white rounded-xl px-4 py-2.5 border border-slate-200/80 shadow-xs flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-600">Soma dos itens filtrados:</span>
               <span className="flex items-center gap-2">
@@ -952,6 +1014,7 @@ export default function OrcamentosPage() {
                     type="button"
                     onClick={() => {
                       setBuscaTexto('')
+                      setBuscaTextoDebounced('')
                       setCategoriaSelecionadaId(null)
                       setFiltroSubcatInput('')
                     }}
@@ -962,354 +1025,426 @@ export default function OrcamentosPage() {
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {categoriasExibicao.map((cat) => {
-                  const catPct =
-                    cat.limite_definido > 0
-                      ? Math.round((cat.valor_efetivado / cat.limite_definido) * 100)
-                      : 0
-                  const catBarraCor = getBarraConsumoClass(catPct)
-
-                  return (
-                    <div
-                      key={cat.id}
-                      className="p-3 sm:p-4 space-y-2 hover:bg-slate-50/50 transition"
+              <div>
+                {/* Build A (1.5): controles globais de expansão/recolhimento */}
+                <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-white border-b border-[#E2E8F0]">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                    Categorias
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={expandirTodas}
+                      className="text-[11px] text-emerald-700 hover:underline font-semibold"
                     >
-                      {/* LINHA DA CATEGORIA:
-                          - Coluna 1: Símbolo/ícone neutro
-                          - Coluna 2: Nome da categoria
-                          - Coluna 4: "{Valor Efetivado} de {Limite Definido}" alinhado à margem direita
-                          - Coluna 6: Gasto efetivado período anterior
-                          - Coluna 7: 3 pontinhos
-                          - Barra de consumo (Card 4) embaixo da categoria
-                      */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          {/* 1. Símbolo/ícone da categoria */}
-                          <div
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0 shadow-2xs"
-                            style={{ backgroundColor: cat.cor || '#64748B' }}
-                          >
-                            <Target className="w-3.5 h-3.5" />
-                          </div>
+                      Expandir todas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={recolherTodas}
+                      className="text-[11px] text-emerald-700 hover:underline font-semibold"
+                    >
+                      Recolher todas
+                    </button>
+                  </div>
+                </div>
+                <div className="divide-y divide-[#E2E8F0]">
+                  {categoriasExibicao.map((cat) => {
+                    const catPct =
+                      cat.limite_definido > 0
+                        ? Math.round((cat.valor_efetivado / cat.limite_definido) * 100)
+                        : 0
+                    // Build A (1.2): tonalidade suave apenas na listagem (Card 7)
+                    const catBarraCor = getBarraConsumoSuaveClass(catPct)
+                    // Build A (1.5): recolher é estado apenas visual — nenhum cálculo muda
+                    const estaRecolhida = categoriasRecolhidas.has(cat.id)
 
-                          {/* 2. Nome da categoria */}
-                          <div className="min-w-0">
-                            <h2 className="text-sm font-bold text-slate-900 truncate break-words">
-                              {cat.nome}
-                            </h2>
-                            <span className="text-[10px] text-slate-400 block font-normal">
-                              {cat.subcategorias.length}{' '}
-                              {cat.subcategorias.length === 1 ? 'subcategoria' : 'subcategorias'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Direita da Categoria: Gasto anterior + {Valor Efetivado} de {Limite Definido} + 3 pontinhos */}
-                        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-                          {/* Coluna 6: Gasto período anterior na Categoria */}
-                          <div className="text-right hidden sm:block">
-                            <span className="text-[10px] text-slate-400 block font-normal">
-                              Gasto mês anterior
-                            </span>
-                            <span className="text-xs font-semibold text-slate-600">
-                              {formatMoneyBRL(cat.gasto_periodo_anterior)}
-                            </span>
-                          </div>
-
-                          {/* Coluna 4: "{Valor Efetivado} de {Limite Definido}" alinhada à margem direita */}
-                          <div className="text-right">
-                            <div className="text-xs sm:text-sm font-bold text-slate-900">
-                              <span>{formatMoneyBRL(cat.valor_efetivado)}</span>
-                              <span className="text-slate-400 font-normal"> de </span>
-                              <span>{formatMoneyBRL(cat.limite_definido)}</span>
-                            </div>
-                            <span className="text-[10px] text-slate-400 block sm:hidden">
-                              Ant: {formatMoneyBRL(cat.gasto_periodo_anterior)}
-                            </span>
-                          </div>
-
-                          {/* Coluna 7: 3 pontinhos da Categoria */}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-slate-500 hover:text-slate-800 rounded-lg"
-                                title="Mais opções da categoria"
-                              >
-                                <MoreVertical className="w-3.5 h-3.5" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent
-                              align="end"
-                              className="text-xs bg-white border-slate-200"
-                            >
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  abrirLancamentosPeriodo(
-                                    cat.id,
-                                    cat.nome,
-                                    undefined,
-                                    undefined,
-                                    cat.valor_efetivado,
-                                    'atual',
-                                  )
+                    return (
+                      <div key={cat.id}>
+                        {/* Build A (1.1): hierarquia visual — linha da categoria
+                            sobre fundo #F1F5F9; separadores discretos #E2E8F0 */}
+                        <div className="bg-[#F1F5F9] px-3 sm:px-4 py-3 space-y-2">
+                          {/* LINHA DA CATEGORIA:
+                              - Coluna 1: Símbolo/ícone neutro
+                              - Coluna 2: Nome da categoria
+                              - Coluna 4: "{Valor Efetivado} de {Limite Definido}" alinhado à margem direita
+                              - Coluna 6: Gasto efetivado período anterior
+                              - Coluna 7: 3 pontinhos
+                              - Barra de consumo (Card 4) embaixo da categoria
+                          */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              {/* Build A (1.5): controle expandir/recolher as subcategorias da categoria */}
+                              <button
+                                type="button"
+                                onClick={() => alternarCategoria(cat.id)}
+                                aria-expanded={!estaRecolhida}
+                                aria-label={
+                                  estaRecolhida
+                                    ? `Expandir subcategorias de ${cat.nome}`
+                                    : `Recolher subcategorias de ${cat.nome}`
                                 }
-                                className="cursor-pointer font-medium text-emerald-800 hover:bg-emerald-50"
+                                className="w-6 h-6 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 transition shrink-0"
                               >
-                                Visualizar Lançamentos do mês atual
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  abrirLancamentosPeriodo(
-                                    cat.id,
-                                    cat.nome,
-                                    undefined,
-                                    undefined,
-                                    cat.gasto_periodo_anterior,
-                                    'anterior',
-                                  )
-                                }
-                                className="cursor-pointer font-medium"
-                              >
-                                Visualizar Lançamentos do período anterior
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </div>
+                                <ChevronDown
+                                  className={`w-4 h-4 transition-transform motion-reduce:transition-none ${
+                                    estaRecolhida ? '-rotate-90' : ''
+                                  }`}
+                                />
+                              </button>
 
-                      {/* Barra de consumo da CATEGORIA (soma das subvinculadas) */}
-                      <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 ${catBarraCor}`}
-                          style={{ width: `${Math.min(100, catPct)}%` }}
-                        />
-                      </div>
-
-                      {/* 3º Subcategorias agrupadas em ordem alfabética com pequeno recuo */}
-                      <div className="pl-4 sm:pl-7 pt-2 space-y-3 border-l-2 border-slate-100 ml-3.5 sm:ml-4">
-                        {cat.subcategorias.length === 0 ? (
-                          <div className="text-[11px] text-slate-400 italic py-1">
-                            Nenhuma subcategoria cadastrada para esta categoria.
-                          </div>
-                        ) : (
-                          cat.subcategorias.map((sub) => {
-                            const subPct =
-                              sub.limite_definido > 0
-                                ? Math.round((sub.valor_efetivado / sub.limite_definido) * 100)
-                                : 0
-                            const subBarraCor = getBarraConsumoClass(subPct)
-                            const isEditing = editingSubcatId === sub.id
-
-                            // Requisito 9.12 (Item B/D): contraste reduzido SOMENTE quando a
-                            // subcategoria não tem limite definido E não tem valor recorrente
-                            // no período — o recorrente é o LIMITE EFETIVO (a RPC já o soma
-                            // nos totais/Meta), por isso ele exibe com contraste NORMAL.
-                            const temLimiteInformado =
-                              sub.limite_definido > 0 || (sub.valor_recorrente_periodo ?? 0) > 0
-
-                            return (
+                              {/* 1. Símbolo/ícone da categoria */}
                               <div
-                                key={sub.id}
-                                className={`space-y-1.5 p-1.5 rounded-lg hover:bg-slate-100/60 transition ${
-                                  !temLimiteInformado ? 'opacity-60 text-slate-400' : 'opacity-100'
-                                }`}
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-white shrink-0 shadow-2xs"
+                                style={{ backgroundColor: cat.cor || '#64748B' }}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  {/* Requisito 9.12: Subcategorias sem limite de gasto informado E sem recorrente mantêm contraste por volta de 50%, tom cinza; voltam ao contraste normal de 100% ao preencher um valor ou quando há recorrente no período */}
-                                  <div className="min-w-0 flex-1">
-                                    <span
-                                      className={`text-xs font-semibold break-words ${
-                                        temLimiteInformado ? 'text-slate-800' : 'text-slate-500'
-                                      }`}
-                                    >
-                                      {sub.nome}
-                                    </span>
-                                  </div>
-
-                                  {/* Coluna 6 (Subcategoria): Gasto período anterior */}
-                                  <div className="text-right hidden sm:block shrink-0 pr-2">
-                                    <span className="text-[11px] text-slate-500 font-medium">
-                                      {formatMoneyBRL(sub.gasto_periodo_anterior)}
-                                    </span>
-                                  </div>
-
-                                  {/* Coluna 4 (Subcategoria): "{Valor Efetivado} de {Limite Definido}"
-                                      recuado a uma distância da margem direita para não confundir com a categoria
-                                      Requisito 9.11: Na coluna imediatamente antes de "+", onde tem "R$ xx de R$yy",
-                                      trazer preenchido em "R$yy" o referido valor quando houver lançamento recorrente para aquela subcategoria
-                                      no período selecionado, independente se efetivado ou não. */}
-                                  <div className="text-right shrink-0 pr-1">
-                                    <div
-                                      className={`text-xs ${
-                                        temLimiteInformado ? 'text-slate-700' : 'text-slate-500'
-                                      }`}
-                                    >
-                                      <span className="font-semibold">
-                                        {formatMoneyBRL(sub.valor_efetivado)}
-                                      </span>
-                                      <span className="text-slate-400"> de </span>
-                                      <span
-                                        className={`font-semibold ${
-                                          temLimiteInformado ? 'text-slate-900' : 'text-slate-500'
-                                        }`}
-                                      >
-                                        {sub.limite_definido > 0
-                                          ? formatMoneyBRL(sub.limite_definido)
-                                          : (sub.valor_recorrente_periodo ?? 0) > 0
-                                            ? formatMoneyBRL(sub.valor_recorrente_periodo!)
-                                            : 'R$ 0,00'}
-                                      </span>
-                                    </div>
-                                    <span className="text-[9px] text-slate-400 block sm:hidden">
-                                      Ant: {formatMoneyBRL(sub.gasto_periodo_anterior)}
-                                    </span>
-                                  </div>
-
-                                  {/* Coluna 5: Lápis de edição / sinal de + (APENAS na subcategoria) */}
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    {isEditing ? (
-                                      <div className="flex items-center gap-1 bg-white p-1 rounded-md border border-slate-300 shadow-sm z-10">
-                                        <span className="text-[11px] text-slate-400 pl-1">R$</span>
-                                        <input
-                                          ref={editInputRef}
-                                          type="text"
-                                          inputMode="decimal"
-                                          value={editValorInput}
-                                          onChange={(e) => setEditValorInput(e.target.value)}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                              salvarLimiteSubcategoria(sub.id, editValorInput)
-                                            } else if (e.key === 'Escape') {
-                                              setEditingSubcatId(null)
-                                            }
-                                          }}
-                                          placeholder="0,00"
-                                          disabled={isProcessing}
-                                          className="w-20 text-xs font-bold text-slate-900 h-6 px-1 border-0 focus:outline-none focus:ring-0"
-                                        />
-                                        <Button
-                                          size="icon"
-                                          variant="ghost"
-                                          onClick={() =>
-                                            salvarLimiteSubcategoria(sub.id, editValorInput)
-                                          }
-                                          disabled={isProcessing}
-                                          className="h-6 w-6 text-emerald-700 hover:bg-emerald-50"
-                                          title="Confirmar"
-                                        >
-                                          <Check className="w-3.5 h-3.5" />
-                                        </Button>
-                                        <Button
-                                          size="icon"
-                                          variant="ghost"
-                                          onClick={() => setEditingSubcatId(null)}
-                                          disabled={isProcessing}
-                                          className="h-6 w-6 text-slate-400 hover:bg-slate-100"
-                                          title="Cancelar"
-                                        >
-                                          <X className="w-3.5 h-3.5" />
-                                        </Button>
-                                      </div>
-                                    ) : (
-                                      <TooltipProvider delayDuration={100}>
-                                        <Tooltip>
-                                          <TooltipTrigger asChild>
-                                            <button
-                                              type="button"
-                                              onClick={() => iniciarEdicao(sub)}
-                                              disabled={isProcessing}
-                                              className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 flex items-center justify-center transition"
-                                            >
-                                              {sub.limite_definido > 0 ? (
-                                                <Pencil className="w-3.5 h-3.5" />
-                                              ) : (
-                                                <Plus className="w-3.5 h-3.5 font-bold text-emerald-700" />
-                                              )}
-                                            </button>
-                                          </TooltipTrigger>
-                                          <TooltipContent
-                                            side="top"
-                                            className="text-xs bg-slate-900 text-white font-medium"
-                                          >
-                                            {sub.limite_definido > 0
-                                              ? 'Clique para editar o valor deste limite de gastos'
-                                              : 'Clique para adicionar este limite de gastos'}
-                                          </TooltipContent>
-                                        </Tooltip>
-                                      </TooltipProvider>
-                                    )}
-
-                                    {/* Coluna 7: 3 pontinhos da Subcategoria */}
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-7 w-7 text-slate-400 hover:text-slate-800 rounded-lg"
-                                          title="Mais opções da subcategoria"
-                                        >
-                                          <MoreVertical className="w-3.5 h-3.5" />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent
-                                        align="end"
-                                        className="text-xs bg-white border-slate-200"
-                                      >
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            abrirLancamentosPeriodo(
-                                              cat.id,
-                                              cat.nome,
-                                              sub.id,
-                                              sub.nome,
-                                              sub.valor_efetivado,
-                                              'atual',
-                                            )
-                                          }
-                                          className="cursor-pointer font-medium text-emerald-800 hover:bg-emerald-50"
-                                        >
-                                          Visualizar Lançamentos do mês atual
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            abrirLancamentosPeriodo(
-                                              cat.id,
-                                              cat.nome,
-                                              sub.id,
-                                              sub.nome,
-                                              sub.gasto_periodo_anterior,
-                                              'anterior',
-                                            )
-                                          }
-                                          className="cursor-pointer font-medium"
-                                        >
-                                          Visualizar Lançamentos do período anterior
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                </div>
-
-                                {/* Barra de consumo da SUBCATEGORIA */}
-                                <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full transition-all duration-300 ${subBarraCor}`}
-                                    style={{
-                                      width: `${Math.min(100, subPct)}%`,
-                                    }}
-                                  />
-                                </div>
+                                <Target className="w-3.5 h-3.5" />
                               </div>
-                            )
-                          })
+
+                              {/* 2. Nome da categoria */}
+                              <div className="min-w-0">
+                                <h2 className="text-sm font-bold text-slate-900 truncate break-words">
+                                  {cat.nome}
+                                </h2>
+                                <span className="text-[10px] text-slate-400 block font-normal">
+                                  {cat.subcategorias.length}{' '}
+                                  {cat.subcategorias.length === 1
+                                    ? 'subcategoria'
+                                    : 'subcategorias'}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Direita da Categoria: Gasto anterior + {Valor Efetivado} de {Limite Definido} + 3 pontinhos */}
+                            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                              {/* Coluna 6: Gasto período anterior na Categoria */}
+                              <div className="text-right hidden sm:block">
+                                <span className="text-[10px] text-slate-400 block font-normal">
+                                  Gasto mês anterior
+                                </span>
+                                <span className="text-xs font-semibold text-slate-600">
+                                  {formatMoneyBRL(cat.gasto_periodo_anterior)}
+                                </span>
+                              </div>
+
+                              {/* Coluna 4: "{Valor Efetivado} de {Limite Definido}" alinhada à margem direita */}
+                              <div className="text-right">
+                                <div className="text-xs sm:text-sm font-bold text-slate-900">
+                                  <span>{formatMoneyBRL(cat.valor_efetivado)}</span>
+                                  <span className="text-slate-400 font-normal"> de </span>
+                                  <span>{formatMoneyBRL(cat.limite_definido)}</span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 block sm:hidden">
+                                  Ant: {formatMoneyBRL(cat.gasto_periodo_anterior)}
+                                </span>
+                              </div>
+
+                              {/* Coluna 7: 3 pontinhos da Categoria */}
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-slate-500 hover:text-slate-800 rounded-lg"
+                                    title="Mais opções da categoria"
+                                  >
+                                    <MoreVertical className="w-3.5 h-3.5" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="end"
+                                  className="text-xs bg-white border-slate-200"
+                                >
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      abrirLancamentosPeriodo(
+                                        cat.id,
+                                        cat.nome,
+                                        undefined,
+                                        undefined,
+                                        cat.valor_efetivado,
+                                        'atual',
+                                      )
+                                    }
+                                    className="cursor-pointer font-medium text-emerald-800 hover:bg-emerald-50"
+                                  >
+                                    Visualizar Lançamentos do mês atual
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      abrirLancamentosPeriodo(
+                                        cat.id,
+                                        cat.nome,
+                                        undefined,
+                                        undefined,
+                                        cat.gasto_periodo_anterior,
+                                        'anterior',
+                                      )
+                                    }
+                                    className="cursor-pointer font-medium"
+                                  >
+                                    Visualizar Lançamentos do período anterior
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </div>
+
+                          {/* Barra de consumo da CATEGORIA (soma das subvinculadas)
+                              Build A (1.2): espessura ~5px e tonalidade suave —
+                              faixas de cor/percentual e cálculos intactos */}
+                          <div className="w-full bg-slate-200 h-[5px] rounded-full overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${catBarraCor}`}
+                              style={{ width: `${Math.min(100, catPct)}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* 3º Subcategorias agrupadas em ordem alfabética com pequeno recuo
+                            Build A (1.1): fundo branco com separadores discretos #E2E8F0
+                            Build A (1.5): ocultas quando a categoria está recolhida */}
+                        {!estaRecolhida && (
+                          <div className="bg-white px-3 sm:px-4 py-2">
+                            <div className="pl-4 sm:pl-7 py-1 border-l-2 border-slate-100 ml-9 sm:ml-[52px] divide-y divide-[#E2E8F0]">
+                              {cat.subcategorias.length === 0 ? (
+                                <div className="text-[11px] text-slate-400 italic py-1">
+                                  Nenhuma subcategoria cadastrada para esta categoria.
+                                </div>
+                              ) : (
+                                cat.subcategorias.map((sub) => {
+                                  const subPct =
+                                    sub.limite_definido > 0
+                                      ? Math.round(
+                                          (sub.valor_efetivado / sub.limite_definido) * 100,
+                                        )
+                                      : 0
+                                  // Build A (1.2): tonalidade suave apenas na listagem (Card 7)
+                                  const subBarraCor = getBarraConsumoSuaveClass(subPct)
+                                  const isEditing = editingSubcatId === sub.id
+
+                                  // Requisito 9.12 (Item B/D): contraste reduzido SOMENTE quando a
+                                  // subcategoria não tem limite definido E não tem valor recorrente
+                                  // no período — o recorrente é o LIMITE EFETIVO (a RPC já o soma
+                                  // nos totais/Meta), por isso ele exibe com contraste NORMAL.
+                                  const temLimiteInformado =
+                                    sub.limite_definido > 0 ||
+                                    (sub.valor_recorrente_periodo ?? 0) > 0
+
+                                  return (
+                                    <div
+                                      key={sub.id}
+                                      className={`space-y-1.5 py-2.5 px-1.5 rounded-lg hover:bg-slate-50/80 transition ${
+                                        !temLimiteInformado
+                                          ? 'opacity-60 text-slate-400'
+                                          : 'opacity-100'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        {/* Requisito 9.12: Subcategorias sem limite de gasto informado E sem recorrente mantêm contraste por volta de 50%, tom cinza; voltam ao contraste normal de 100% ao preencher um valor ou quando há recorrente no período */}
+                                        <div className="min-w-0 flex-1">
+                                          <span
+                                            className={`text-xs font-semibold break-words ${
+                                              temLimiteInformado
+                                                ? 'text-slate-800'
+                                                : 'text-slate-500'
+                                            }`}
+                                          >
+                                            {sub.nome}
+                                          </span>
+                                        </div>
+
+                                        {/* Coluna 6 (Subcategoria): Gasto período anterior */}
+                                        <div className="text-right hidden sm:block shrink-0 pr-2">
+                                          <span className="text-[11px] text-slate-500 font-medium">
+                                            {formatMoneyBRL(sub.gasto_periodo_anterior)}
+                                          </span>
+                                        </div>
+
+                                        {/* Coluna 4 (Subcategoria): "{Valor Efetivado} de {Limite Definido}"
+                                            recuado a uma distância da margem direita para não confundir com a categoria
+                                            Requisito 9.11: Na coluna imediatamente antes de "+", onde tem "R$ xx de R$yy",
+                                            trazer preenchido em "R$yy" o referido valor quando houver lançamento recorrente para aquela subcategoria
+                                            no período selecionado, independente se efetivado ou não. */}
+                                        <div className="text-right shrink-0 pr-1">
+                                          <div
+                                            className={`text-xs ${
+                                              temLimiteInformado
+                                                ? 'text-slate-700'
+                                                : 'text-slate-500'
+                                            }`}
+                                          >
+                                            <span className="font-semibold">
+                                              {formatMoneyBRL(sub.valor_efetivado)}
+                                            </span>
+                                            <span className="text-slate-400"> de </span>
+                                            <span
+                                              className={`font-semibold ${
+                                                temLimiteInformado
+                                                  ? 'text-slate-900'
+                                                  : 'text-slate-500'
+                                              }`}
+                                            >
+                                              {sub.limite_definido > 0
+                                                ? formatMoneyBRL(sub.limite_definido)
+                                                : (sub.valor_recorrente_periodo ?? 0) > 0
+                                                  ? formatMoneyBRL(sub.valor_recorrente_periodo!)
+                                                  : 'R$ 0,00'}
+                                            </span>
+                                          </div>
+                                          <span className="text-[9px] text-slate-400 block sm:hidden">
+                                            Ant: {formatMoneyBRL(sub.gasto_periodo_anterior)}
+                                          </span>
+                                        </div>
+
+                                        {/* Coluna 5: Lápis de edição / sinal de + (APENAS na subcategoria) */}
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          {isEditing ? (
+                                            <div className="flex items-center gap-1 bg-white p-1 rounded-md border border-slate-300 shadow-sm z-10">
+                                              <span className="text-[11px] text-slate-400 pl-1">
+                                                R$
+                                              </span>
+                                              <input
+                                                ref={editInputRef}
+                                                type="text"
+                                                inputMode="decimal"
+                                                value={editValorInput}
+                                                onChange={(e) => setEditValorInput(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                  if (e.key === 'Enter') {
+                                                    salvarLimiteSubcategoria(sub.id, editValorInput)
+                                                  } else if (e.key === 'Escape') {
+                                                    setEditingSubcatId(null)
+                                                  }
+                                                }}
+                                                placeholder="0,00"
+                                                disabled={isProcessing}
+                                                className="w-20 text-xs font-bold text-slate-900 h-6 px-1 border-0 focus:outline-none focus:ring-0"
+                                              />
+                                              <Button
+                                                size="icon"
+                                                variant="ghost"
+                                                onClick={() =>
+                                                  salvarLimiteSubcategoria(sub.id, editValorInput)
+                                                }
+                                                disabled={isProcessing}
+                                                className="h-6 w-6 text-emerald-700 hover:bg-emerald-50"
+                                                title="Confirmar"
+                                              >
+                                                <Check className="w-3.5 h-3.5" />
+                                              </Button>
+                                              <Button
+                                                size="icon"
+                                                variant="ghost"
+                                                onClick={() => setEditingSubcatId(null)}
+                                                disabled={isProcessing}
+                                                className="h-6 w-6 text-slate-400 hover:bg-slate-100"
+                                                title="Cancelar"
+                                              >
+                                                <X className="w-3.5 h-3.5" />
+                                              </Button>
+                                            </div>
+                                          ) : (
+                                            <TooltipProvider delayDuration={100}>
+                                              <Tooltip>
+                                                <TooltipTrigger asChild>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => iniciarEdicao(sub)}
+                                                    disabled={isProcessing}
+                                                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/80 flex items-center justify-center transition"
+                                                  >
+                                                    {sub.limite_definido > 0 ? (
+                                                      <Pencil className="w-3.5 h-3.5" />
+                                                    ) : (
+                                                      <Plus className="w-3.5 h-3.5 font-bold text-emerald-700" />
+                                                    )}
+                                                  </button>
+                                                </TooltipTrigger>
+                                                <TooltipContent
+                                                  side="top"
+                                                  className="text-xs bg-slate-900 text-white font-medium"
+                                                >
+                                                  {sub.limite_definido > 0
+                                                    ? 'Clique para editar o valor deste limite de gastos'
+                                                    : 'Clique para adicionar este limite de gastos'}
+                                                </TooltipContent>
+                                              </Tooltip>
+                                            </TooltipProvider>
+                                          )}
+
+                                          {/* Coluna 7: 3 pontinhos da Subcategoria */}
+                                          <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                              <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7 text-slate-400 hover:text-slate-800 rounded-lg"
+                                                title="Mais opções da subcategoria"
+                                              >
+                                                <MoreVertical className="w-3.5 h-3.5" />
+                                              </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent
+                                              align="end"
+                                              className="text-xs bg-white border-slate-200"
+                                            >
+                                              <DropdownMenuItem
+                                                onClick={() =>
+                                                  abrirLancamentosPeriodo(
+                                                    cat.id,
+                                                    cat.nome,
+                                                    sub.id,
+                                                    sub.nome,
+                                                    sub.valor_efetivado,
+                                                    'atual',
+                                                  )
+                                                }
+                                                className="cursor-pointer font-medium text-emerald-800 hover:bg-emerald-50"
+                                              >
+                                                Visualizar Lançamentos do mês atual
+                                              </DropdownMenuItem>
+                                              <DropdownMenuItem
+                                                onClick={() =>
+                                                  abrirLancamentosPeriodo(
+                                                    cat.id,
+                                                    cat.nome,
+                                                    sub.id,
+                                                    sub.nome,
+                                                    sub.gasto_periodo_anterior,
+                                                    'anterior',
+                                                  )
+                                                }
+                                                className="cursor-pointer font-medium"
+                                              >
+                                                Visualizar Lançamentos do período anterior
+                                              </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                          </DropdownMenu>
+                                        </div>
+                                      </div>
+
+                                      {/* Barra de consumo da SUBCATEGORIA
+                                          Build A (1.2): espessura ~3px e tonalidade suave */}
+                                      <div className="w-full bg-slate-200 h-[3px] rounded-full overflow-hidden">
+                                        <div
+                                          className={`h-full transition-all duration-300 ${subBarraCor}`}
+                                          style={{
+                                            width: `${Math.min(100, subPct)}%`,
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  )
+                                })
+                              )}
+                            </div>
+                          </div>
                         )}
                       </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
             )}
           </div>
