@@ -32,6 +32,8 @@ import {
   Clock,
   RotateCcw,
   Scale,
+  Landmark,
+  Filter,
   ChevronRight,
   ChevronDown,
   Layers,
@@ -74,6 +76,9 @@ import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImporta
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { useRef } from 'react'
 import { deslocarCompetencia } from '@/lib/historicoFaturas'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Checkbox } from '@/components/ui/checkbox'
+import { somarTotaisFaturas } from '@/lib/totaisFaturasCompetencia'
 
 // P3/P2: filtro de classe (estrutura real, nunca texto da descrição) + ordem pela data ORIGINAL.
 // Aplicados sobre a coleção já unificada e pré-ordenada pelo service (padrão Data ↓).
@@ -201,6 +206,12 @@ export default function CartoesPage() {
   })
   const [resumosFatura, setResumosFatura] = useState<Record<string, any>>({})
   const [recalculando, setRecalculando] = useState(false)
+
+  // Build C 3.1 — filtro "Minhas Contas" do menu Cartões: o TÍTULO do card é o
+  // próprio filtro (modelo do menu Lançamentos). NENHUMA conta pré-marcada; Set
+  // vazio = nenhuma conta visível. NÃO persiste entre acessos (decisão do usuário).
+  const [contasMarcadasCartoes, setContasMarcadasCartoes] = useState<Set<string>>(new Set())
+  const [popoverContasCartoesOpen, setPopoverContasCartoesOpen] = useState(false)
 
   // BLOCO 3: Modal Capturar / Importar (Fatura | NFC-e | NF-e Em breve)
   const [modalCapturarAberto, setModalCapturarAberto] = useState(false)
@@ -1373,6 +1384,97 @@ export default function CartoesPage() {
           </CardContent>
         </Card>
 
+        {/* Build C 3.1 — card com filtro "Minhas Contas" ENTRE "Limite Total
+           Consolidado" e "Cartões Ativos": o TÍTULO é o filtro (checkbox múltiplo,
+           nada pré-marcado, "Desmarcar todas" pode zerar). Sem persistência. */}
+        <Card className="border-slate-200 shadow-sm bg-white">
+          <CardHeader className="pb-2">
+            <Popover open={popoverContasCartoesOpen} onOpenChange={setPopoverContasCartoesOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-blue-700 transition rounded-md px-1 py-0.5 -mx-1 hover:bg-blue-50/60 text-left"
+                  aria-label="Selecionar contas do card Minhas Contas"
+                  title="Selecionar contas"
+                >
+                  <Landmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>Minhas Contas</span>
+                  <Filter className="w-3 h-3 text-slate-400 shrink-0" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                className="w-72 p-3 bg-white border-slate-200 shadow-lg"
+              >
+                <div className="text-xs font-bold text-slate-700 pb-2 border-b border-slate-100">
+                  Contas do card Minhas Contas
+                </div>
+                {contas.length === 0 ? (
+                  <p className="py-3 text-xs text-slate-400 text-center">
+                    Nenhuma conta cadastrada ainda.
+                  </p>
+                ) : (
+                  <>
+                    <div className="py-2 space-y-0.5 max-h-56 overflow-y-auto">
+                      {contas.map((c) => (
+                        <label
+                          key={c.id}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1.5 px-1 rounded-lg hover:bg-slate-50"
+                        >
+                          <Checkbox
+                            checked={contasMarcadasCartoes.has(c.id)}
+                            onCheckedChange={() => {
+                              setContasMarcadasCartoes((prev) => {
+                                const novo = new Set(prev)
+                                if (novo.has(c.id)) {
+                                  novo.delete(c.id)
+                                } else {
+                                  novo.add(c.id)
+                                }
+                                return novo
+                              })
+                            }}
+                            aria-label={`Marcar conta ${c.nome}`}
+                          />
+                          <span className="truncate flex-1">{c.nome}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-[11px] text-slate-600"
+                        onClick={() => setContasMarcadasCartoes(new Set())}
+                      >
+                        Desmarcar todas
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </PopoverContent>
+            </Popover>
+            <CardTitle className="text-2xl font-bold text-slate-900">
+              {contasMarcadasCartoes.size === 0
+                ? '—'
+                : formatMoneyBRL(
+                    contas
+                      .filter((c) => contasMarcadasCartoes.has(c.id))
+                      .reduce((acc, c) => acc + (c.saldo_atual || 0), 0),
+                  )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-slate-500">
+              {contasMarcadasCartoes.size === 0
+                ? 'Nenhuma conta marcada — toque no título para escolher'
+                : `Soma dos saldos de ${contasMarcadasCartoes.size} ${
+                    contasMarcadasCartoes.size === 1 ? 'conta marcada' : 'contas marcadas'
+                  }`}
+            </p>
+          </CardContent>
+        </Card>
+
         <Card className="border-slate-200 shadow-sm bg-white">
           <CardHeader className="pb-2">
             <CardDescription className="text-xs font-medium text-slate-500 uppercase tracking-wider">
@@ -1394,7 +1496,16 @@ export default function CartoesPage() {
               )}
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-1">
+            {/* Build C 3.2 — MESMAS duas linhas homologadas na Página Inicial
+                (Build B): mesmo helper, mesma competência do título, mesma regra
+                de pagamento parcial; atualiza ao pagar/estornar. */}
+            <p className="text-xs text-emerald-700 font-medium">
+              Total pago: {formatMoneyBRL(somarTotaisFaturas(resumosFatura).totalPago)}
+            </p>
+            <p className="text-xs text-rose-700 font-medium">
+              Total a pagar: {formatMoneyBRL(somarTotaisFaturas(resumosFatura).totalAPagar)}
+            </p>
             <p className="text-xs text-slate-500">
               Inclui todas as faturas da competência selecionada
             </p>
