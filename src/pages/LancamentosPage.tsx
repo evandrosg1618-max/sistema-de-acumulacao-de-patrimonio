@@ -305,7 +305,6 @@ export default function LancamentosPage() {
         cartaoId: filtroCartao,
         categoriaId: filtroCategoria,
         statusPagamento: filtroStatus,
-        busca: busca,
       }
 
       // Passo 3 (testes 30–31): filtros de período devem filtrar SEMPRE pela DATA DO LANÇAMENTO
@@ -377,7 +376,6 @@ export default function LancamentosPage() {
     filtroCartao,
     filtroCategoria,
     filtroStatus,
-    busca,
   ])
 
   // Item 3 (Build 1): carrega a escolha persistida de contas exibidas (por usuário/workspace)
@@ -1069,11 +1067,36 @@ export default function LancamentosPage() {
     }
   }
 
+  // Build D (4.1): o filtro textual substituiu a antiga busca "ilike descricao" do service.
+  // Agora é 100% visual, no front, sobre a coleção JÁ normalizada pelo lancamentoService.list:
+  //   • busca simultânea em descrição, nome da categoria e nome da subcategoria;
+  //   • case-insensitive e sem acentuação (NFD + remoção de diacríticos — nada no banco);
+  //   • casamento por TRECHO de palavra; cada palavra digitada precisa casar (AND).
+  // Nenhum registro é alterado; o service continua sendo a fonte dos dados e da badge.
+  const normalizarTextoFiltro = (s: string) =>
+    (s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+
+  const lancamentosFiltradosBusca = useMemo(() => {
+    const termo = normalizarTextoFiltro(busca.trim())
+    if (!termo) return lancamentos
+    const trechos = termo.split(/\s+/).filter(Boolean)
+    if (trechos.length === 0) return lancamentos
+    return lancamentos.filter((l: any) => {
+      const alvo = normalizarTextoFiltro(
+        [l.descricao, l.categoria?.nome, l.subcategoria?.nome].filter(Boolean).join(' ').trim(),
+      )
+      return trechos.every((trecho) => alvo.includes(trecho))
+    })
+  }, [lancamentos, busca])
+
   // Item 4 (Build 1): filtros Subcategoria e Regime aplicados sobre a coleção já
   // normalizada pelo service. Fonte da verdade do regime = l.estrutura ('fixo' |
   // 'pai_parcelado' | 'unico') — NUNCA inferir por quantidade/total_parcelas (R1/R2).
   const lancamentosExibidos = useMemo(() => {
-    return lancamentos.filter((l: any) => {
+    return lancamentosFiltradosBusca.filter((l: any) => {
       if (filtroSubcategoria !== 'todas' && l.subcategoria_id !== filtroSubcategoria) return false
       if (filtroRegime !== 'todos') {
         const est =
@@ -1087,7 +1110,7 @@ export default function LancamentosPage() {
       }
       return true
     })
-  }, [lancamentos, filtroSubcategoria, filtroRegime])
+  }, [lancamentosFiltradosBusca, filtroSubcategoria, filtroRegime])
 
   // Correção pós-homologação (Item 3): vínculo bidirecional entre os filtros de
   // Categoria e Subcategoria — a restrição é SÓ na LISTA de opções de cada select,
@@ -1096,27 +1119,47 @@ export default function LancamentosPage() {
   // (b) Subcategoria ativa → Categoria lista apenas a categoria que a contém
   //     (o usuário pode lembrar só o nome da subcategoria);
   // (d) limpar um devolve todas as opções ao outro.
+  // Build D (4.2): os DOIS dropdowns exibem opções em ordem ALFABÉTICA. No de
+  // Subcategoria, cada opção carrega a categoria-pai (para exibição em baixo
+  // contraste ANTES do nome), mas a ordenação continua sendo pelo nome da
+  // SUBCATEGORIA — a categoria é só rótulo, não entra na ordenação.
+  // A restrição por vínculo (Categoria↔Subcategoria) permanece exatamente como
+  // estava; a ordenação é aplicada DEPOIS dela, sobre o mesmo conjunto de opções.
+  const ordenarPorNome = (a: { nome?: string }, b: { nome?: string }) =>
+    (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' })
+
   const subcategoriasOpcoes = useMemo(() => {
+    let brutas: { sub: any; categoriaPai?: string }[]
     if (filtroCategoria !== 'todas') {
-      return ((categorias.find((c) => c.id === filtroCategoria) as any)?.subcategorias ||
-        []) as any[]
-    }
-    if (filtroSubcategoria !== 'todas') {
+      const catAtiva = categorias.find((c) => c.id === filtroCategoria) as any
+      brutas = ((catAtiva?.subcategorias || []) as any[]).map((sub) => ({
+        sub,
+        categoriaPai: catAtiva?.nome,
+      }))
+    } else if (filtroSubcategoria !== 'todas') {
       const catsComSub = categorias.filter((c: any) =>
         (c.subcategorias || []).some((s: any) => s.id === filtroSubcategoria),
       )
-      return catsComSub.flatMap((c: any) => c.subcategorias || [])
+      brutas = catsComSub.flatMap((c: any) =>
+        (c.subcategorias || []).map((sub: any) => ({ sub, categoriaPai: c.nome })),
+      )
+    } else {
+      brutas = categorias.flatMap((c: any) =>
+        (c.subcategorias || []).map((sub: any) => ({ sub, categoriaPai: c.nome })),
+      )
     }
-    return categorias.flatMap((c: any) => c.subcategorias || [])
+    // Ordenação ALFABÉTICA pelo nome da SUBCATEGORIA (pt-BR, sem acento pesar)
+    return brutas.sort((a, b) => ordenarPorNome(a.sub, b.sub))
   }, [categorias, filtroCategoria, filtroSubcategoria])
 
   const categoriasOpcoes = useMemo(() => {
-    if (filtroSubcategoria !== 'todas') {
-      return categorias.filter((c: any) =>
-        (c.subcategorias || []).some((s: any) => s.id === filtroSubcategoria),
-      )
-    }
-    return categorias
+    const lista =
+      filtroSubcategoria !== 'todas'
+        ? categorias.filter((c: any) =>
+            (c.subcategorias || []).some((s: any) => s.id === filtroSubcategoria),
+          )
+        : categorias
+    return [...lista].sort(ordenarPorNome)
   }, [categorias, filtroSubcategoria])
 
   // Nome da subcategoria ativa, procurando em TODAS as categorias (independe da
@@ -1839,9 +1882,16 @@ export default function LancamentosPage() {
             </SelectTrigger>
             <SelectContent className="bg-white text-slate-900 border-slate-200 max-h-64">
               <SelectItem value="todas">Todas as subcategorias</SelectItem>
-              {subcategoriasOpcoes.map((sub: any) => (
+              {subcategoriasOpcoes.map(({ sub, categoriaPai }) => (
                 <SelectItem key={sub.id} value={sub.id}>
-                  {sub.nome}
+                  <span className="flex items-baseline gap-1 min-w-0">
+                    {/* Build D (4.2): categoria-pai em BAIXO CONTRASTE, ANTES do nome;
+                        a ordem alfabética é da SUBCATEGORIA (categoria não ordena). */}
+                    {categoriaPai && (
+                      <span className="text-[10px] text-slate-400 shrink-0">{categoriaPai}</span>
+                    )}
+                    <span className="text-xs">{sub.nome}</span>
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1895,12 +1945,18 @@ export default function LancamentosPage() {
         <div className="shrink-0 ml-auto flex items-center max-w-full min-w-0">
           {mostrarBusca ? (
             <div className="flex items-center gap-1 bg-white rounded-full px-2.5 py-1 border border-slate-200 shadow-2xs min-w-0">
+              {/* Build D (4.1): MESMO campo (lupa), busca SIMULTÂNEA em descrição,
+                  categoria e subcategoria — sem filtro novo ao lado. Case-insensitive,
+                  ignora acentos, casa por trecho de palavra; lista atualiza a cada
+                  digitação (estado React, render imediato — sem debounce necessário
+                  porque o refetch não depende mais da busca). */}
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 type="text"
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar lançamentos..."
+                placeholder="Buscar por descrição, categoria ou subcategoria..."
+                aria-label="Buscar lançamentos por descrição, categoria ou subcategoria"
                 className="text-xs bg-transparent border-none focus:outline-none w-full min-w-0 sm:w-44 text-slate-800"
                 autoComplete="off"
                 autoFocus
