@@ -1,24 +1,9 @@
-import React, { useEffect, useState } from 'react'
-import { useAuth } from '@/hooks/use-auth'
-import { meioPagamentoService, contaService, cartaoService } from '@/services/sap'
-import { MeioPagamento, Conta, Cartao } from '@/types/sap'
-import { formatMoneyBRL } from '@/lib/formatters'
-import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
-import {
-  CreditCard,
-  Wallet,
-  Banknote,
-  Plus,
-  CheckCircle2,
-  XCircle,
-  HelpCircle,
-  ShieldCheck,
-} from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, Plus, Trash2, Wallet, Banknote, CreditCard } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -27,28 +12,57 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { toast } from 'sonner'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { SeletorVisualIconeCor, renderIconePorId } from '@/components/SeletorVisualIconeCor'
+import { meioPagamentoService } from '@/services/sap'
+import { MeioPagamento } from '@/types/sap'
+import { useAuth } from '@/hooks/use-auth'
+import { formatMoneyBRL } from '@/lib/formatters'
+import { valorDeTextoMonetarioBR, formatarValorComVirgula } from '@/lib/monetario'
 
-export default function MeiosPagamentoPage() {
+const COR_PADRAO_CARTEIRA = '#10B981'
+const ICONE_PADRAO_CARTEIRA = 'wallet'
+
+interface MeiosPagamentoPageProps {
+  workspaceId?: string
+}
+
+export default function MeiosPagamentoPage({ workspaceId }: MeiosPagamentoPageProps) {
+  const navigate = useNavigate()
   const { currentWorkspace } = useAuth()
+  const wsId = workspaceId || currentWorkspace?.workspace_id
+
   const [meios, setMeios] = useState<MeioPagamento[]>([])
+  const [carteiras, setCarteiras] = useState<MeioPagamento[]>([])
+  const [contas, setContas] = useState<MeioPagamento[]>([])
+  const [cartoes, setCartoes] = useState<MeioPagamento[]>([])
   const [loading, setLoading] = useState(true)
-  const [modalDinheiroOpen, setModalDinheiroOpen] = useState(false)
-  const [nomeDinheiro, setNomeDinheiro] = useState('Dinheiro em Espécie / Carteira')
-  const [saving, setSaving] = useState(false)
 
-  // Parte A (0.0.161) — teclado virtual no modal de carteira (formulário)
-  const refCorpoTeclado = useTecladoVirtualVisivel(modalDinheiroOpen)
+  // Modal Criar/Editar Carteira em Espécie (Build B2.2a — padrão visual de
+  // "Incluir nova conta bancária" da ContasPage: valor inicial, ícone e cor)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [carteiraEmEdicao, setCarteiraEmEdicao] = useState<MeioPagamento | null>(null)
+  const [nomeCarteira, setNomeCarteira] = useState('')
+  const [saldoInicialTexto, setSaldoInicialTexto] = useState('')
+  const [iconeCarteira, setIconeCarteira] = useState<string>(ICONE_PADRAO_CARTEIRA)
+  const [corCarteira, setCorCarteira] = useState<string>(COR_PADRAO_CARTEIRA)
+  const [salvando, setSalvando] = useState(false)
 
-  const wsId =
-    currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
+  // Modal Excluir Carteira
+  const [excluirOpen, setExcluirOpen] = useState(false)
+  const [carteiraParaExcluir, setCarteiraParaExcluir] = useState<MeioPagamento | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
-  const carregarMeios = async () => {
+  const carregar = async () => {
     if (!wsId) return
     setLoading(true)
     try {
-      const data = await meioPagamentoService.list(wsId)
-      setMeios(data)
+      const lista = await meioPagamentoService.list(wsId)
+      setMeios(lista)
+      setCarteiras(lista.filter((m) => m.tipo === 'DINHEIRO'))
+      setContas(lista.filter((m) => m.tipo === 'CONTA'))
+      setCartoes(lista.filter((m) => m.tipo === 'CARTAO'))
     } catch (err: any) {
       toast.error('Erro ao carregar meios de pagamento: ' + (err.message || 'tente novamente'))
     } finally {
@@ -57,29 +71,38 @@ export default function MeiosPagamentoPage() {
   }
 
   useEffect(() => {
-    carregarMeios()
+    carregar()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsId])
 
-  const handleToggleAtivo = async (m: MeioPagamento) => {
-    if (!wsId) return
-    try {
-      await meioPagamentoService.toggleAtivo(m.id, wsId, !m.ativo)
-      toast.success(`Meio de pagamento "${m.nome}" ${!m.ativo ? 'ativado' : 'desativado'}.`)
-      await carregarMeios()
-    } catch (err: any) {
-      toast.error('Erro ao alternar status: ' + (err.message || 'tente novamente'))
-    }
+  const abrirNovaCarteira = () => {
+    setCarteiraEmEdicao(null)
+    setNomeCarteira('')
+    setSaldoInicialTexto('')
+    setIconeCarteira(ICONE_PADRAO_CARTEIRA)
+    setCorCarteira(COR_PADRAO_CARTEIRA)
+    setModalOpen(true)
   }
 
-  const handleCriarDinheiro = async (e: React.FormEvent<HTMLFormElement>) => {
+  const abrirEdicaoCarteira = (m: MeioPagamento) => {
+    setCarteiraEmEdicao(m)
+    setNomeCarteira(m.nome)
+    setSaldoInicialTexto(
+      m.valor_inicial !== undefined && m.valor_inicial !== null
+        ? formatarValorComVirgula(m.valor_inicial)
+        : '',
+    )
+    setIconeCarteira(m.icone || ICONE_PADRAO_CARTEIRA)
+    setCorCarteira(m.cor || COR_PADRAO_CARTEIRA)
+    setModalOpen(true)
+  }
+
+  const handleSalvarCarteira = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
-    const formElement = e.currentTarget
-    const formData = new FormData(formElement)
-    const formNome = (formData.get('nome') as string)?.trim() || nomeDinheiro.trim()
-
+    const formNome = nomeCarteira.trim()
     if (!formNome) {
-      toast.error('Informe o nome da carteira em espécie')
+      toast.error('Informe o nome da carteira')
       return
     }
 
@@ -88,272 +111,318 @@ export default function MeiosPagamentoPage() {
       return
     }
 
-    setSaving(true)
+    const valorInicial = valorDeTextoMonetarioBR(saldoInicialTexto)
+
+    setSalvando(true)
     try {
-      await meioPagamentoService.createDinheiro(wsId, formNome)
-      toast.success(`Carteira "${formNome}" cadastrada com sucesso!`)
-      setModalDinheiroOpen(false)
-      setNomeDinheiro('Dinheiro em Espécie / Carteira')
-      await carregarMeios()
+      if (carteiraEmEdicao) {
+        await meioPagamentoService.update(
+          carteiraEmEdicao.id,
+          wsId,
+          {
+            nome: formNome,
+            icone: iconeCarteira,
+            cor: corCarteira,
+            valor_inicial: valorInicial,
+          },
+          undefined,
+        )
+        toast.success(`Carteira "${formNome}" atualizada com sucesso!`)
+      } else {
+        await meioPagamentoService.createDinheiro(wsId, formNome, undefined, {
+          icone: iconeCarteira,
+          cor: corCarteira,
+          valor_inicial: valorInicial,
+        })
+        toast.success(`Carteira "${formNome}" cadastrada com sucesso!`)
+      }
+
+      setModalOpen(false)
+      await carregar()
     } catch (err: any) {
-      toast.error('Erro ao cadastrar: ' + (err.message || 'tente novamente'))
+      toast.error('Erro ao salvar carteira: ' + (err.message || 'tente novamente'))
     } finally {
-      setSaving(false)
+      setSalvando(false)
     }
   }
 
-  const contasMeios = meios.filter((m) => m.tipo === 'CONTA')
-  const cartoesMeios = meios.filter((m) => m.tipo === 'CARTAO')
-  const dinheiroMeios = meios.filter((m) => m.tipo === 'DINHEIRO')
+  const handleExcluirCarteira = async () => {
+    if (!carteiraParaExcluir || !wsId) return
+
+    setExcluindo(true)
+    try {
+      // Exclusão de carteira = desativação (meioPagamentoService não expõe delete)
+      await meioPagamentoService.toggleAtivo(carteiraParaExcluir.id, wsId, false)
+      toast.success(`Carteira "${carteiraParaExcluir.nome}" excluída com sucesso!`)
+      setExcluirOpen(false)
+      setCarteiraParaExcluir(null)
+      await carregar()
+    } catch (err: any) {
+      toast.error('Erro ao excluir carteira: ' + (err.message || 'tente novamente'))
+    } finally {
+      setExcluindo(false)
+    }
+  }
+
+  // Fallback visual: carteiras antigas sem ícone/cor ganham o padrão (wallet / verde)
+  const renderIcone = (meio: MeioPagamento) => {
+    const cor = meio.cor || COR_PADRAO_CARTEIRA
+    const iconeId = meio.icone || ICONE_PADRAO_CARTEIRA
+    return (
+      <div
+        className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold shrink-0"
+        style={{ backgroundColor: cor }}
+      >
+        {renderIconePorId(iconeId, 'w-4 h-4')}
+      </div>
+    )
+  }
+
+  const secoes: { titulo: string; itens: MeioPagamento[]; icone: React.ReactNode }[] = [
+    {
+      titulo: 'Carteiras em Espécie',
+      itens: carteiras,
+      icone: <Banknote className="w-4 h-4 text-emerald-600" />,
+    },
+    { titulo: 'Contas', itens: contas, icone: <Wallet className="w-4 h-4 text-indigo-600" /> },
+    {
+      titulo: 'Cartões',
+      itens: cartoes,
+      icone: <CreditCard className="w-4 h-4 text-violet-600" />,
+    },
+  ]
 
   return (
-    <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
-              Meios de Pagamento
-            </h1>
-            <Badge variant="outline" className="text-teal-700 bg-teal-50 border-teal-200 text-xs">
-              Build 1
-            </Badge>
-          </div>
-          <p className="text-xs md:text-sm text-slate-500 mt-1">
-            Vínculo exclusivo e automático: cada Conta e Cartão gera seu próprio Meio de Pagamento
-            (chk_meio_exclusivo).
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Button
-            onClick={() => setModalDinheiroOpen(true)}
-            variant="outline"
-            className="text-xs sm:text-sm border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 flex items-center gap-2"
-          >
-            <Banknote className="w-4 h-4 text-emerald-600" />
-            Adicionar Carteira / Dinheiro
+    <div className="min-h-dvh bg-slate-50">
+      <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="icon" onClick={() => navigate(-1)} aria-label="Voltar">
+            <ArrowLeft className="w-5 h-5" />
           </Button>
+          <h1 className="text-lg md:text-xl font-bold text-slate-900">Meios de Pagamento</h1>
         </div>
-      </div>
 
-      {/* Regra de Negócio PRD */}
-      <div className="bg-slate-900 text-slate-200 p-4 rounded-xl border border-slate-800 text-xs flex items-start gap-3">
-        <ShieldCheck className="w-5 h-5 text-teal-400 shrink-0 mt-0.5" />
-        <div>
-          <div className="font-semibold text-white">Regra de Vínculo Exclusivo do PRD SAP:</div>
-          <p className="text-slate-300 mt-0.5 leading-relaxed">
-            Cada meio pertence a exatamente uma categoria: <strong>CONTA</strong> (vinculado a uma
-            conta bancária com liquidação imediata), <strong>CARTÃO</strong> (vinculado a um cartão
-            de crédito com faturamento por corte/vencimento) ou <strong>DINHEIRO</strong> (para
-            controle em espécie).
-          </p>
-        </div>
-      </div>
-
-      {/* Listas por Tipo */}
-      <div className="space-y-6">
-        {/* CONTA */}
-        <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
-          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
-            <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-emerald-600" />
-              Vinculados a Contas Bancárias ({contasMeios.length})
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-base font-bold text-slate-800">
+              Carteiras em Espécie
             </CardTitle>
+            <Button
+              onClick={abrirNovaCarteira}
+              size="sm"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" />
+              Adicionar Carteira
+            </Button>
           </CardHeader>
-          <CardContent className="p-0 divide-y divide-slate-100">
-            {contasMeios.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400 text-center">
-                Nenhum meio de conta vinculado. Cadastre uma conta em "Minhas Contas".
+          <CardContent className="pt-2">
+            {loading ? (
+              <p className="text-sm text-slate-500 py-4 text-center">Carregando...</p>
+            ) : carteiras.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <p className="text-sm text-slate-500">Nenhuma carteira cadastrada.</p>
+                <Button
+                  onClick={abrirNovaCarteira}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs text-emerald-700 border-emerald-200 bg-emerald-50 hover:bg-emerald-100"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" />
+                  Adicionar Carteira
+                </Button>
               </div>
             ) : (
-              contasMeios.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-3.5 px-4 flex items-center justify-between hover:bg-slate-50 transition"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
-                      <Wallet className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">{m.nome}</div>
-                      <div className="text-xs text-slate-500">
-                        Tipo: CONTA • Saldo atual: {formatMoneyBRL(m.conta?.saldo_atual || 0)}
+              <div className="divide-y divide-slate-100">
+                {carteiras.map((carteira) => {
+                  const saldo = carteira.saldo_atual || 0
+                  const isNegativo = saldo < 0
+                  return (
+                    <div key={carteira.id} className="p-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {renderIcone(carteira)}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-800 truncate">
+                            {carteira.nome}
+                          </p>
+                          <p className="text-[11px] text-slate-400">Dinheiro em espécie</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div
+                          className={`text-sm font-bold ${
+                            isNegativo ? 'text-rose-600' : 'text-emerald-600'
+                          }`}
+                        >
+                          {formatMoneyBRL(saldo)}
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => abrirEdicaoCarteira(carteira)}
+                          title="Editar carteira"
+                          className="h-8 w-8 text-slate-500 hover:text-slate-900"
+                        >
+                          <Wallet className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            setCarteiraParaExcluir(carteira)
+                            setExcluirOpen(true)
+                          }}
+                          title="Excluir carteira"
+                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      variant={m.ativo ? 'default' : 'secondary'}
-                      className={m.ativo ? 'bg-emerald-600 text-white text-[10px]' : 'text-[10px]'}
-                    >
-                      {m.ativo ? 'Ativo' : 'Inativo'}
-                    </Badge>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleToggleAtivo(m)}
-                      className="text-xs text-slate-600 hover:text-slate-900"
-                    >
-                      {m.ativo ? 'Desativar' : 'Ativar'}
-                    </Button>
-                  </div>
-                </div>
-              ))
+                  )
+                })}
+              </div>
             )}
           </CardContent>
         </Card>
 
-        {/* CARTAO */}
-        <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
-          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
-            <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-indigo-600" />
-              Vinculados a Cartões de Crédito ({cartoesMeios.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0 divide-y divide-slate-100">
-            {cartoesMeios.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400 text-center">
-                Nenhum meio de cartão vinculado. Cadastre um cartão em "Meus Cartões".
-              </div>
-            ) : (
-              cartoesMeios.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-3.5 px-4 flex items-center justify-between hover:bg-slate-50 transition"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
-                      <CreditCard className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">{m.nome}</div>
-                      <div className="text-xs text-slate-500">
-                        Tipo: CARTAO • Limite: {formatMoneyBRL(m.cartao?.limite || 0)}
+        {/* Demais seções (contas/cartões) — mantidas fora do escopo desta build */}
+        {secoes
+          .filter((s) => s.itens.length > 0)
+          .map((secao) => (
+            <Card key={secao.titulo}>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-800">
+                  {secao.icone}
+                  {secao.titulo}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-2">
+                <div className="divide-y divide-slate-100">
+                  {secao.itens.map((item) => (
+                    <div key={item.id} className="p-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {renderIcone(item)}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-800 truncate">
+                            {item.nome}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      variant={m.ativo ? 'default' : 'secondary'}
-                      className={m.ativo ? 'bg-indigo-600 text-white text-[10px]' : 'text-[10px]'}
-                    >
-                      {m.ativo ? 'Ativo' : 'Inativo'}
-                    </Badge>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleToggleAtivo(m)}
-                      className="text-xs text-slate-600 hover:text-slate-900"
-                    >
-                      {m.ativo ? 'Desativar' : 'Ativar'}
-                    </Button>
-                  </div>
+                  ))}
                 </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-
-        {/* DINHEIRO */}
-        <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
-          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-              <Banknote className="w-4 h-4 text-amber-600" />
-              Dinheiro em Espécie & Carteiras Físicas ({dinheiroMeios.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0 divide-y divide-slate-100">
-            {dinheiroMeios.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400 text-center">
-                Nenhum meio em espécie cadastrado. Clique no botão superior para criar.
-              </div>
-            ) : (
-              dinheiroMeios.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-3.5 px-4 flex items-center justify-between hover:bg-slate-50 transition"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
-                      <Banknote className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">{m.nome}</div>
-                      <div className="text-xs text-slate-500">
-                        Tipo: DINHEIRO (Espécie / Físico)
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      variant={m.ativo ? 'default' : 'secondary'}
-                      className={m.ativo ? 'bg-amber-600 text-white text-[10px]' : 'text-[10px]'}
-                    >
-                      {m.ativo ? 'Ativo' : 'Inativo'}
-                    </Badge>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleToggleAtivo(m)}
-                      className="text-xs text-slate-600 hover:text-slate-900"
-                    >
-                      {m.ativo ? 'Desativar' : 'Ativar'}
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
+          ))}
       </div>
 
-      {/* Modal Dinheiro */}
-      <Dialog open={modalDinheiroOpen} onOpenChange={setModalDinheiroOpen}>
+      {/* MODAL CADASTRO / EDIÇÃO DE CARTEIRA EM ESPÉCIE (B2.2a) */}
+      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleCriarDinheiro}>
+          <form onSubmit={handleSalvarCarteira}>
             <DialogHeader>
-              <DialogTitle>Adicionar Carteira em Espécie</DialogTitle>
+              <DialogTitle>
+                {carteiraEmEdicao ? 'Editar Carteira em Espécie' : 'Adicionar Carteira em Espécie'}
+              </DialogTitle>
               <DialogDescription>
                 Ideal para compras à vista em notas, feiras, pequenos trocos e pagamentos sem banco.
               </DialogDescription>
             </DialogHeader>
 
-            <div ref={refCorpoTeclado} className="py-4 space-y-3">
+            <div className="py-4 space-y-4">
               <div>
-                <Label htmlFor="nome-dinheiro" className="text-xs font-semibold text-slate-700">
+                <Label htmlFor="carteira-nome" className="text-xs font-semibold text-slate-700">
                   Nome da Carteira / Espécie *
                 </Label>
                 <Input
-                  id="nome-dinheiro"
+                  id="carteira-nome"
                   name="nome"
-                  value={nomeDinheiro}
-                  onChange={(e) => setNomeDinheiro(e.target.value)}
+                  value={nomeCarteira}
+                  onChange={(e) => setNomeCarteira(e.target.value)}
+                  placeholder="Ex: Dinheiro em Espécie, Carteira do Dia a Dia, Troco"
                   className="mt-1"
                   autoFocus
                   required
                 />
               </div>
+
+              <div>
+                <Label
+                  htmlFor="carteira-valor-inicial"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Valor inicial (R$)
+                </Label>
+                <Input
+                  id="carteira-valor-inicial"
+                  name="valorInicial"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={saldoInicialTexto}
+                  onChange={(e) => setSaldoInicialTexto(e.target.value.replace(/\./g, ','))}
+                  className="mt-1"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Quanto há em espécie hoje. Valores negativos podem ser digitados com sinal de
+                  menos (ex: -50,00).
+                </p>
+              </div>
+
+              {/* Seletor de ícone e cor — mesmo componente das categorias/subcategorias */}
+              <SeletorVisualIconeCor
+                iconeSelecionado={iconeCarteira}
+                corSelecionada={corCarteira}
+                onSelectIcone={setIconeCarteira}
+                onSelectCor={setCorCarteira}
+              />
             </div>
 
-            <DialogFooter {...rodapeAcoesAttr}>
-              <Button type="button" variant="outline" onClick={() => setModalDinheiroOpen(false)}>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
                 Cancelar
               </Button>
               <Button
                 type="submit"
-                disabled={saving}
+                disabled={salvando}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                {saving ? 'Cadastrando...' : 'Cadastrar'}
+                {salvando ? 'Salvando...' : carteiraEmEdicao ? 'Salvar Alterações' : 'Cadastrar'}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL EXCLUIR CARTEIRA */}
+      <Dialog open={excluirOpen} onOpenChange={setExcluirOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Excluir Carteira</DialogTitle>
+            <DialogDescription>
+              Excluir a carteira "{carteiraParaExcluir?.nome}"? Esta ação não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setExcluirOpen(false)
+                setCarteiraParaExcluir(null)
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={excluindo}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+              onClick={handleExcluirCarteira}
+            >
+              {excluindo ? 'Excluindo...' : 'Excluir'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

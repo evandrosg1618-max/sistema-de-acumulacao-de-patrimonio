@@ -86,6 +86,8 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
+import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
+import { valorDeTextoMonetarioBR, formatarValorComVirgula } from '@/lib/monetario'
 import { toast } from 'sonner'
 import {
   somarTotaisFaturas,
@@ -141,7 +143,14 @@ export default function Index() {
   const [modalDinheiroOpen, setModalDinheiroOpen] = useState(false)
   const [carteiraEmEdicao, setCarteiraEmEdicao] = useState<MeioPagamento | null>(null)
   const [nomeCarteira, setNomeCarteira] = useState('Dinheiro em Espécie / Carteira')
+  const [saldoInicialTexto, setSaldoInicialTexto] = useState('')
+  const [iconeCarteira, setIconeCarteira] = useState<string>(ICONE_PADRAO_CARTEIRA)
+  const [corCarteira, setCorCarteira] = useState<string>(COR_PADRAO_CARTEIRA)
   const [salvandoCarteira, setSalvandoCarteira] = useState(false)
+  // B2.2a item 3 — "Ajustar Saldo da Carteira" (lápis): abre a Central na view de
+  // saldo com a carteira pré-selecionada
+  const [ajusteCarteiraOpen, setAjusteCarteiraOpen] = useState(false)
+  const [carteiraParaAjuste, setCarteiraParaAjuste] = useState<MeioPagamento | null>(null)
 
   // Modal de Lançamentos Completo da Build 2 acionado pela Visão Geral
   const [modalLancamentoOpen, setModalLancamentoOpen] = useState(false)
@@ -727,17 +736,34 @@ export default function Index() {
     [cartoes, resumosFatura],
   )
 
-  // Abrir Modal de Carteira em Espécie
+  // Abrir Modal de Carteira em Espécie (B2.2a: valor inicial, ícone e cor)
   const abrirNovaCarteira = () => {
     setCarteiraEmEdicao(null)
     setNomeCarteira('Dinheiro em Espécie / Carteira')
+    setSaldoInicialTexto('')
+    setIconeCarteira(ICONE_PADRAO_CARTEIRA)
+    setCorCarteira(COR_PADRAO_CARTEIRA)
     setModalDinheiroOpen(true)
   }
 
   const abrirEdicaoCarteira = (m: MeioPagamento) => {
     setCarteiraEmEdicao(m)
     setNomeCarteira(m.nome)
+    setSaldoInicialTexto(
+      m.valor_inicial !== undefined && m.valor_inicial !== null
+        ? formatarValorComVirgula(m.valor_inicial)
+        : '',
+    )
+    setIconeCarteira(m.icone || ICONE_PADRAO_CARTEIRA)
+    setCorCarteira(m.cor || COR_PADRAO_CARTEIRA)
     setModalDinheiroOpen(true)
+  }
+
+  // B2.2a item 3 — lápis da carteira: botão "Ajustar Saldo da Carteira" abre a
+  // Central direto na view de saldo com a carteira pré-selecionada
+  const abrirAjusteCarteira = (m: MeioPagamento) => {
+    setCarteiraParaAjuste(m)
+    setAjusteCarteiraOpen(true)
   }
 
   const handleSalvarCarteira = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -757,13 +783,29 @@ export default function Index() {
       return
     }
 
+    const valorInicial = valorDeTextoMonetarioBR(saldoInicialTexto)
+
     setSalvandoCarteira(true)
     try {
       if (carteiraEmEdicao) {
-        await meioPagamentoService.update(carteiraEmEdicao.id, wsId, { nome: formNome }, user?.id)
+        await meioPagamentoService.update(
+          carteiraEmEdicao.id,
+          wsId,
+          {
+            nome: formNome,
+            icone: iconeCarteira,
+            cor: corCarteira,
+            valor_inicial: valorInicial,
+          },
+          user?.id,
+        )
         toast.success(`Carteira "${formNome}" atualizada com sucesso!`)
       } else {
-        await meioPagamentoService.createDinheiro(wsId, formNome, user?.id)
+        await meioPagamentoService.createDinheiro(wsId, formNome, user?.id, {
+          icone: iconeCarteira,
+          cor: corCarteira,
+          valor_inicial: valorInicial,
+        })
         toast.success(`Carteira "${formNome}" cadastrada com sucesso!`)
       }
 
@@ -1335,11 +1377,12 @@ export default function Index() {
                       className="p-3.5 px-5 flex items-center justify-between hover:bg-slate-50/70 transition group"
                     >
                       <div className="flex items-center gap-3">
+                        {/* B2.2a item 2 — fallback: carteiras antigas sem ícone exibem 'wallet' */}
                         <div
                           className="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-2xs"
                           style={{ backgroundColor: carteira.cor || '#10B981' }}
                         >
-                          <Banknote className="w-4 h-4" />
+                          {renderIconePorId(carteira.icone || 'wallet', 'w-4 h-4')}
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
