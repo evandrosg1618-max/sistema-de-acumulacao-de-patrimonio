@@ -45,9 +45,24 @@
       // PWA ARKAD — registro conservador do service worker (app shell apenas).
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(() => {
-            /* falha silenciosa: sem SW o app continua funcionando normalmente */
-          })
+          navigator.serviceWorker
+            .register('/sw.js')
+            .then((reg) => {
+              // Procura atualização do SW logo após abrir e periodicamente,
+              // para o novo deploy chegar sem precisar limpar cache.
+              reg.update().catch(() => {})
+              setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000)
+            })
+            .catch(() => {
+              /* falha silenciosa: sem SW o app continua funcionando normalmente */
+            })
+        })
+        // Quando uma nova versão do SW assume (skipWaiting + clients.claim),
+        // recarrega as abas abertas para o novo shell entrar em uso.
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (sessionStorage.getItem('arkad-sw-recarregou')) return
+          sessionStorage.setItem('arkad-sw-recarregou', '1')
+          window.location.reload()
         })
       }
     </script>
