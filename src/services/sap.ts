@@ -1163,7 +1163,7 @@ export const meioPagamentoService = {
     const { data, error } = await query
     if (error) throw error
 
-    const carteiras = data || []
+    const carteiras = (data || []) as Array<Record<string, any>>
     if (carteiras.length === 0) return []
 
     // Buscar lançamentos de DINHEIRO para computar o saldo consolidado de espécie
@@ -1186,10 +1186,10 @@ export const meioPagamentoService = {
     }
 
     // Se houver mais de uma carteira em espécie cadastrada, a primeira/principal reflete o saldo geral
+    // Build B2: saldo da carteira = valor_inicial ± lançamentos de DINHEIRO (cor/icone vindos da linha).
     return carteiras.map((c, index) => ({
       ...c,
-      saldo_atual: index === 0 ? totalDinheiroGeral : 0,
-      cor: '#10B981', // Verde esmeralda característico do dinheiro/carteira
+      saldo_atual: (index === 0 ? totalDinheiroGeral : 0) + Number(c.valor_inicial || 0),
     }))
   },
 
@@ -1197,6 +1197,7 @@ export const meioPagamentoService = {
     workspaceId: string,
     nome = 'Dinheiro em Espécie',
     userId?: string,
+    extras?: { valor_inicial?: number; icone?: string | null; cor?: string },
   ): Promise<any> {
     const { data, error } = await db
       .from('meios_pagamento')
@@ -1205,6 +1206,9 @@ export const meioPagamentoService = {
         tipo: 'DINHEIRO',
         nome: nome.trim(),
         ativo: true,
+        valor_inicial: extras?.valor_inicial ?? 0,
+        icone: extras?.icone ?? null,
+        cor: extras?.cor || '#10B981',
       })
       .select()
       .single()
@@ -1226,7 +1230,13 @@ export const meioPagamentoService = {
   async update(
     id: string,
     workspaceId: string,
-    updates: { nome?: string; ativo?: boolean },
+    updates: {
+      nome?: string
+      ativo?: boolean
+      valor_inicial?: number
+      icone?: string | null
+      cor?: string
+    },
     userId?: string,
   ): Promise<any> {
     const { data: anterior } = await db

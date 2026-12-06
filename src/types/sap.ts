@@ -179,6 +179,9 @@ export interface MeioPagamento {
   cor?: string
   conta?: Conta | null
   cartao?: Cartao | null
+  // Build B2 — carteiras (tipo DINHEIRO): visual e valor inicial
+  icone?: string | null
+  valor_inicial?: number
 }
 
 export interface Categoria {
