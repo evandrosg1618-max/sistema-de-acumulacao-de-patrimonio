@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/card'
 import { toast } from 'sonner'
 import { ShieldCheck, Lock, Mail } from 'lucide-react'
+import { supabase } from '@/lib/supabase/client'
 import {
   ARKAD_MARCA_COMPLETA,
   ARKAD_SLOGAN,
@@ -51,9 +52,22 @@ export default function Login() {
     }
   }
 
-  const handleFillSeedUser = () => {
-    setEmail('evandro.s.g1618@gmail.com')
-    setPassword('Skip@Pass')
+  const handleEntrarComGoogle = async () => {
+    setLoading(true)
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin },
+      })
+      if (error) {
+        toast.error('Entrar com Google indisponível no momento')
+      }
+      // Em caso de sucesso o usuário é redirecionado para o provedor
+    } catch {
+      toast.error('Entrar com Google indisponível no momento')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -119,23 +133,6 @@ export default function Login() {
                   required
                 />
               </div>
-
-              {/* Botão facilitador para a conta semente homologada */}
-              <button
-                type="button"
-                onClick={handleFillSeedUser}
-                className="w-full text-left p-2.5 rounded-lg border border-teal-200 bg-teal-50/50 hover:bg-teal-50 text-[11px] text-teal-900 transition flex items-center justify-between"
-              >
-                <div>
-                  <div className="font-semibold">Usuário de Teste Criado:</div>
-                  <div className="text-slate-600 font-mono text-[10px]">
-                    evandro.s.g1618@gmail.com
-                  </div>
-                </div>
-                <span className="text-[10px] font-medium text-teal-700 bg-white px-2 py-1 rounded shadow-xs">
-                  Preencher
-                </span>
-              </button>
             </CardContent>
 
             <CardFooter className="flex flex-col gap-3">
@@ -145,6 +142,40 @@ export default function Login() {
                 className="w-full bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
               >
                 {loading ? 'Entrando...' : `Entrar no ${ARKAD_NOME_CURTO}`}
+              </Button>
+
+              <div className="flex items-center gap-3 w-full" role="separator" aria-label="ou">
+                <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+                <span className="text-[11px] uppercase tracking-wide text-slate-400">ou</span>
+                <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                disabled={loading}
+                onClick={handleEntrarComGoogle}
+                className="w-full border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-semibold"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.57 5.57 0 0 1-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09A11.99 11.99 0 0 0 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.27 14.29A7.2 7.2 0 0 1 4.89 12c0-.8.14-1.57.38-2.29V6.62H1.29a11.99 11.99 0 0 0 0 10.76l3.98-3.09Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.25 2.69 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75Z"
+                  />
+                </svg>
+                Entrar com Google
               </Button>
 
               <div className="text-center text-xs text-slate-500">
