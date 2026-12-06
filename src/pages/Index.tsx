@@ -55,6 +55,7 @@ import {
   AlertCircle,
   PieChart as PieIcon,
   Filter,
+  Scale,
 } from 'lucide-react'
 import { ModalPagamentoFatura } from '@/components/ModalPagamentoFatura'
 import { ModalEscolhaEscopoSerie, EscopoSerie } from '@/components/ModalEscolhaEscopoSerie'
@@ -86,8 +87,12 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ModalCapturarImportar } from '@/components/captura/ModalCapturarImportar'
-import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
+import { renderIconePorId, SeletorVisualIconeCor } from '@/components/SeletorVisualIconeCor'
 import { valorDeTextoMonetarioBR, formatarValorComVirgula } from '@/lib/monetario'
+
+// B2.2a — padrão de carteira em espécie (mesmos valores de MeiosPagamentoPage)
+const COR_PADRAO_CARTEIRA = '#10B981'
+const ICONE_PADRAO_CARTEIRA = 'wallet'
 import { toast } from 'sonner'
 import {
   somarTotaisFaturas,
@@ -1396,6 +1401,14 @@ export default function Index() {
                             >
                               <Edit2 className="w-3 h-3" />
                             </button>
+                            <button
+                              onClick={() => abrirAjusteCarteira(carteira)}
+                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-700 transition"
+                              title="Ajustar Saldo da Carteira"
+                              aria-label="Ajustar Saldo da Carteira"
+                            >
+                              <Scale className="w-3 h-3" />
+                            </button>
                           </div>
                           <div className="text-[11px] text-slate-400">Dinheiro em espécie</div>
                         </div>
@@ -2210,7 +2223,7 @@ export default function Index() {
               </DialogDescription>
             </DialogHeader>
 
-            <div className="py-4 space-y-3">
+            <div className="py-4 space-y-4">
               <div>
                 <Label htmlFor="carteira-nome" className="text-xs font-semibold text-slate-700">
                   Nome da Carteira / Espécie *
@@ -2226,6 +2239,37 @@ export default function Index() {
                   required
                 />
               </div>
+
+              {/* B2.2a item 1 — Valor inicial da carteira (padrão ContasPage) */}
+              <div>
+                <Label
+                  htmlFor="carteira-valor-inicial"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Valor inicial (R$)
+                </Label>
+                <Input
+                  id="carteira-valor-inicial"
+                  name="valorInicial"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={saldoInicialTexto}
+                  onChange={(e) => setSaldoInicialTexto(e.target.value.replace(/\./g, ','))}
+                  className="mt-1"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Quanto há em espécie hoje. Valores negativos podem ser digitados com sinal de
+                  menos (ex: -50,00).
+                </p>
+              </div>
+
+              {/* B2.2a item 1 — Ícone e Cor (mesmo seletor das categorias/subcategorias) */}
+              <SeletorVisualIconeCor
+                iconeSelecionado={iconeCarteira}
+                corSelecionada={corCarteira}
+                onSelectIcone={setIconeCarteira}
+                onSelectCor={setCorCarteira}
+              />
             </div>
 
             <DialogFooter>
@@ -2366,6 +2410,7 @@ export default function Index() {
         open={centralAjustesOpen}
         onOpenChange={setCentralAjustesOpen}
         contas={contas}
+        carteiras={carteirasDinheiro}
         contaInicialId={contaCentralSelecionada}
         workspaceId={wsId}
         userId={user?.id}
@@ -2375,6 +2420,32 @@ export default function Index() {
           // Lançamento (tipo 'ajuste') na conta escolhida — fluxo idêntico ao
           // de LancamentosPage/CartoesPage.
           setCentralAjustesOpen(false)
+          setTipoLancamentoSelecionado('ajuste')
+          setContaCentralSelecionada(contaId)
+          setModalLancamentoOpen(true)
+        }}
+      />
+
+      {/* B2.2a item 3 — CENTRAL DE AJUSTES aberta pelo lápis da carteira ("Ajustar
+          Saldo da Carteira"): pula o menu de cards (telaInicial='saldo') e chega
+          com a carteira pré-selecionada (contaInicialId aceita id de carteira). */}
+      <CentralAjustesModal
+        open={ajusteCarteiraOpen}
+        onOpenChange={(aberto) => {
+          if (!aberto) {
+            setAjusteCarteiraOpen(false)
+            setCarteiraParaAjuste(null)
+          }
+        }}
+        telaInicial="saldo"
+        contas={contas}
+        carteiras={carteirasDinheiro}
+        contaInicialId={carteiraParaAjuste?.id}
+        workspaceId={wsId}
+        userId={user?.id}
+        onDadosAlterados={carregarDashboard}
+        onAbrirNovoLancamentoNaConta={(contaId) => {
+          setAjusteCarteiraOpen(false)
           setTipoLancamentoSelecionado('ajuste')
           setContaCentralSelecionada(contaId)
           setModalLancamentoOpen(true)

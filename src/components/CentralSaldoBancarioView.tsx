@@ -16,7 +16,14 @@ import { formatMoneyBRL, getTodayDateString } from '@/lib/formatters'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { supabase } from '@/lib/supabase/client'
 import { useTecladoVirtualVisivel } from '@/lib/responsive'
-import type { Conta } from '@/types/sap'
+import type { Conta, MeioPagamento } from '@/types/sap'
+import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
+
+/** B2.2a — padrão visual de carteira em espécie (mesmos valores de MeiosPagamentoPage) */
+const COR_PADRAO_CARTEIRA = '#10B981'
+const ICONE_PADRAO_CARTEIRA = 'wallet'
+/** B2.2a — aviso EXATO do bloqueio de ajuste sobre carteiras (decisão do usuário) */
+const AVISO_CARTEIRA_NAO_AJUSTAVEL = 'Ajuste de carteira será liberado na próxima atualização'
 
 export interface RegistroConciliacao {
   id: string
@@ -36,9 +43,16 @@ export interface RegistroConciliacao {
 export interface CentralSaldoBancarioViewProps {
   contas: Conta[]
   /**
+   * B2.2a — carteiras em espécie (meios_pagamento tipo DINHEIRO, com saldo
+   * derivado — já vem pronto de meioPagamentoService.listDinheiroComSaldo).
+   * Listadas no seletor abaixo das contas; ajuste/editar/excluir BLOQUEADOS.
+   */
+  carteiras?: MeioPagamento[]
+  /**
    * Build B1 — conta pré-selecionada quando a origem do clique é identificável
    * (filtro Origem da página ou edição de conta). Sem origem identificável o
-   * campo abre em branco e se torna obrigatório.
+   * campo abre em branco e se torna obrigatório. Aceita também o id de uma
+   * carteira (pré-seleção pelo lápis "Ajustar Saldo da Carteira").
    */
   contaInicialId?: string
   workspaceId?: string
@@ -106,6 +120,7 @@ const ValorComSinal: React.FC<{ valor: number | null; className?: string }> = ({
  */
 export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> = ({
   contas,
+  carteiras = [],
   contaInicialId,
   workspaceId,
   userId,
@@ -120,6 +135,11 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
    */
   const [contaId, setContaId] = useState(() =>
     contaInicialId && contas.some((c) => c.id === contaInicialId) ? contaInicialId : '',
+  )
+  // B2.2a — carteira pré-selecionada (o id da carteira NÃO entra no contaId:
+  // evita gravar conta_id = id de carteira nas RPCs). Guardado em estado próprio.
+  const [carteiraId, setCarteiraId] = useState(() =>
+    contaInicialId && carteiras.some((m) => m.id === contaInicialId) ? contaInicialId : '',
   )
   const [saldoExtrato, setSaldoExtrato] = useState('')
   const [dataAjuste, setDataAjuste] = useState(hojeISO())
@@ -246,8 +266,12 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   }, [workspaceId, contaId])
 
   const conta = contas.find((c) => c.id === contaId) || null
-  const saldoSap =
-    contaId && saldos[contaId] !== undefined ? saldos[contaId] : (conta?.saldo_atual ?? 0)
+  const carteiraSelecionada = carteiras.find((m) => m.id === carteiraId) || null
+  const saldoSap = carteiraSelecionada
+    ? carteiraSelecionada.saldo_atual || 0
+    : contaId && saldos[contaId] !== undefined
+      ? saldos[contaId]
+      : (conta?.saldo_atual ?? 0)
   const saldoExtratoNum = saldoExtrato.trim() ? valorDeTextoMonetarioBR(saldoExtrato) : null
   const divergencia =
     saldoExtratoNum === null ? null : Math.round((saldoExtratoNum - saldoSap) * 100) / 100
@@ -258,6 +282,12 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
    * SEM bloqueio. Sucesso do toast só após a resposta real da RPC.
    */
   const handleAjustar = async () => {
+    // B2.2a — carteira não é ajustável pelas RPCs (bloqueio defensivo: mesmo que
+    // o painel de ajuste fosse alcançado, NADA grava; toast com o aviso exato).
+    if (carteiraId) {
+      toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)
+      return
+    }
     if (!workspaceId || !contaId) return
     if (salvando) return // proteção duplo clique (item 19 do PDF)
     if (saldoExtratoNum === null) {
@@ -312,6 +342,11 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   }
 
   const abrirEdicao = (reg: RegistroConciliacao) => {
+    // B2.2a — carteira: editar/excluir bloqueados (RPCs não suportam carteiras)
+    if (carteiraId) {
+      toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)
+      return
+    }
     setEditandoReg(reg)
     setEditarSaldo(reg.saldo_extrato !== null ? formatMoneyBRL(reg.saldo_extrato) : '')
     setEditarData(reg.data_extrato || hojeISO())
@@ -432,6 +467,30 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   // T1 — só contas bancárias; cartões não chegam até aqui (a página já filtra)
   const contasBancarias = contas
   const contaDetalheNome = contas.find((c) => c.id === detalhe?.conta_id)?.nome
+  /** B2.2a — seletor "Conta Bancária/Carteira" unificado: contas + carteiras */
+  const opcoesOrigem: Array<{
+    id: string
+    nome: string
+    carteira: boolean
+    cor?: string | null
+    icone?: string | null
+  }> = [
+    ...contasBancarias.map((c) => ({
+      id: c.id,
+      nome: c.nome,
+      carteira: false,
+      cor: c.cor,
+      icone: c.icone,
+    })),
+    ...carteiras.map((m) => ({
+      id: m.id,
+      nome: m.nome,
+      carteira: true,
+      cor: m.cor || COR_PADRAO_CARTEIRA,
+      icone: m.icone || ICONE_PADRAO_CARTEIRA,
+    })),
+  ]
+  const origemSelecionada = opcoesOrigem.find((o) => o.id === (carteiraId || contaId)) || null
 
   // B3 — linha inativa (registro antigo já sem efeito no saldo, ex.: estorno
   // anterior ou exclusão): mostra como histórico inativo, só Visualizar.
@@ -468,40 +527,100 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
         }}
         className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5"
       >
-        {contasBancarias.length === 0 ? (
+        {opcoesOrigem.length === 0 ? (
           <div className="text-sm text-slate-500 py-6 text-center">
             Nenhuma conta bancária ou carteira cadastrada neste workspace.
           </div>
         ) : (
           <>
-            {/* T1 — seletor de conta (Build B1: renomeado e obrigatório sem origem) */}
+            {/* T1 — seletor de origem (Build B1: renomeado e obrigatório sem origem) */}
             <div className="space-y-1.5">
               <Label htmlFor="ca-selecao-conta" className="text-xs font-semibold text-slate-600">
                 Conta Bancária/Carteira <span className="text-rose-600">*</span>
               </Label>
               <Select
                 name="conta"
-                value={contaId}
-                onValueChange={setContaId}
+                value={carteiraId || contaId}
+                onValueChange={(v) => {
+                  if (carteiras.some((m) => m.id === v)) {
+                    setCarteiraId(v)
+                    setContaId('')
+                  } else {
+                    setContaId(v)
+                    setCarteiraId('')
+                  }
+                }}
                 disabled={operacaoEmAndamento}
                 required
               >
                 <SelectTrigger id="ca-selecao-conta" aria-required="true" className="w-full h-10">
-                  <SelectValue placeholder="Selecione a conta" />
+                  {origemSelecionada ? (
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+                        style={{
+                          backgroundColor: `${origemSelecionada.cor || COR_PADRAO_CARTEIRA}1A`,
+                        }}
+                      >
+                        {renderIconePorId(
+                          origemSelecionada.icone || ICONE_PADRAO_CARTEIRA,
+                          'w-3 h-3',
+                        )}
+                      </span>
+                      <span className="truncate">{origemSelecionada.nome}</span>
+                    </span>
+                  ) : (
+                    <SelectValue placeholder="Selecione a conta" />
+                  )}
                 </SelectTrigger>
                 <SelectContent className="max-h-64">
-                  {contasBancarias.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.nome}
+                  {opcoesOrigem.map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      <span className="flex items-center gap-2">
+                        <span
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+                          style={{ backgroundColor: `${o.cor || COR_PADRAO_CARTEIRA}1A` }}
+                        >
+                          {renderIconePorId(o.icone || ICONE_PADRAO_CARTEIRA, 'w-3 h-3')}
+                        </span>
+                        <span className="truncate">{o.nome}</span>
+                        {o.carteira && (
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            (carteira — ajuste em breve)
+                          </span>
+                        )}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
-            {conta && (
-              <>
-                {/* T1 — saldos e divergência */}
+            {/* B2.2a — carteira selecionada: painel informativo com saldo derivado.
+                SEM ajuste/edição/exclusão — RPCs não suportam carteiras. */}
+            {carteiraSelecionada ? (
+              <div className="rounded-xl border p-4 space-y-3 bg-white">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                    style={{
+                      backgroundColor: `${carteiraSelecionada.cor || COR_PADRAO_CARTEIRA}1A`,
+                    }}
+                  >
+                    {renderIconePorId(
+                      carteiraSelecionada.icone || ICONE_PADRAO_CARTEIRA,
+                      'w-4 h-4',
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-800 truncate">
+                      {carteiraSelecionada.nome}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Carteira em espécie — saldo derivado dos lançamentos + valor inicial
+                    </p>
+                  </div>
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-xl border bg-white p-3">
                     <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
@@ -536,251 +655,321 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                     </p>
                   </div>
                 </div>
-
-                {/* B3 — painel de EDIÇÃO (substitui o painel de registro enquanto aberto) */}
-                {!modoConsulta && editandoReg && (
-                  <div
-                    ref={refPainelEdicao}
-                    className="rounded-xl border border-violet-300 bg-violet-50/60 p-4 space-y-3 scroll-mt-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-bold text-violet-900 uppercase tracking-wide flex items-center gap-1.5">
-                        <Pencil className="w-3.5 h-3.5" />
-                        Editar ajuste de {formatarDataBR(editandoReg.data_extrato)}
+                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <Scale className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-2 min-w-0">
+                    <p className="text-xs font-semibold text-amber-900">
+                      {AVISO_CARTEIRA_NAO_AJUSTAVEL}
+                    </p>
+                    {saldoExtrato.trim() && saldoExtratoNum !== null && (
+                      <p className="text-[11px] text-slate-500">
+                        Divergência calculada: <ValorComSinal valor={divergencia} />
                       </p>
-                      <button
-                        type="button"
-                        onClick={fecharEdicao}
-                        disabled={editando}
-                        className="text-xs font-medium text-violet-700 underline underline-offset-2 hover:text-violet-900 disabled:opacity-50"
-                      >
-                        Cancelar edição
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">
-                      A edição <span className="font-semibold">substitui</span> o efeito deste
-                      ajuste (não soma) e preserva todas as demais movimentações da conta.
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <Label
-                          htmlFor="ca-editar-saldo"
-                          className="text-xs font-semibold text-slate-600"
-                        >
-                          Saldo real (extrato) *
-                        </Label>
-                        <Input
-                          id="ca-editar-saldo"
-                          inputMode="decimal"
-                          placeholder="0,00"
-                          value={editarSaldo}
-                          onChange={(e) => setEditarSaldo(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label
-                          htmlFor="ca-editar-data"
-                          className="text-xs font-semibold text-slate-600"
-                        >
-                          Data
-                        </Label>
-                        <Input
-                          id="ca-editar-data"
-                          type="date"
-                          value={editarData}
-                          onChange={(e) => setEditarData(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="ca-editar-obs"
-                        className="text-xs font-semibold text-slate-600"
-                      >
-                        Observação (opcional)
-                      </Label>
-                      <Input
-                        id="ca-editar-obs"
-                        placeholder="Ex.: rendimento, tarifa não lançada…"
-                        value={editarObs}
-                        onChange={(e) => setEditarObs(e.target.value)}
-                        maxLength={300}
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <Button
-                        onClick={handleSalvarEdicao}
-                        disabled={editando || !editarSaldo.trim()}
-                        className="bg-violet-600 hover:bg-violet-700 text-white"
-                      >
-                        {editando ? 'Salvando edição…' : 'Salvar edição'}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* T2 — fluxo Ajustar saldo (oculto em modoConsulta e durante edição) */}
-                {!modoConsulta && !editandoReg && (
-                  <div className="rounded-xl border bg-slate-50/60 p-4 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <Label
-                          htmlFor="ca-saldo-extrato"
-                          className="text-xs font-semibold text-slate-600"
-                        >
-                          Saldo real (extrato) *
-                        </Label>
-                        <Input
-                          id="ca-saldo-extrato"
-                          inputMode="decimal"
-                          placeholder="0,00"
-                          value={saldoExtrato}
-                          onChange={(e) => setSaldoExtrato(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="ca-data" className="text-xs font-semibold text-slate-600">
-                          Data
-                        </Label>
-                        <Input
-                          id="ca-data"
-                          type="date"
-                          value={dataAjuste}
-                          onChange={(e) => setDataAjuste(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="ca-obs" className="text-xs font-semibold text-slate-600">
-                        Observação (opcional)
-                      </Label>
-                      <Input
-                        id="ca-obs"
-                        placeholder="Ex.: rendimento, tarifa não lançada…"
-                        value={observacao}
-                        onChange={(e) => setObservacao(e.target.value)}
-                        maxLength={300}
-                      />
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => onAbrirNovoLancamentoNaConta?.(contaId)}
-                        className="text-xs font-medium text-violet-700 underline underline-offset-2 hover:text-violet-900 text-left"
-                      >
-                        Registrar como lançamento comum
-                      </button>
-                      <Button
-                        onClick={handleAjustar}
-                        disabled={salvando || saldoExtratoNum === null}
-                        className="bg-violet-600 hover:bg-violet-700 text-white"
-                      >
-                        <Scale className="w-4 h-4 mr-1" />
-                        {salvando ? 'Ajustando…' : 'Ajustar saldo'}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* T3 — histórico da conta (Visualizar / Editar / Excluir — SEM Estornar) */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-                    Histórico da conta
-                  </p>
-                  {historico.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-3 text-center">
-                      Nenhuma conciliação ou ajuste registrado para esta conta.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-slate-100 rounded-xl border">
-                      {historico.slice(0, limiteHistorico).map((reg) => {
-                        const delta = valorAjusteDe(reg)
-                        const inativo = linhaInativa(reg)
-                        return (
-                          <div key={reg.id} className="p-3 space-y-1.5 bg-white">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-slate-700">
-                                {formatarDataBR(reg.data_extrato)}
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setDetalhe(reg)}
-                                  className="p-1 rounded text-slate-400 hover:text-violet-700"
-                                  title="Visualizar"
-                                  aria-label="Visualizar ajuste"
-                                >
-                                  <Eye className="w-4 h-4" />
-                                </button>
-                                {podeOperar(reg) && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => abrirEdicao(reg)}
-                                      disabled={operacaoEmAndamento}
-                                      className="p-1 rounded text-slate-400 hover:text-violet-700 disabled:opacity-40"
-                                      title="Editar"
-                                      aria-label="Editar ajuste"
-                                    >
-                                      <Pencil className="w-4 h-4" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmarExclusaoId(reg.id)}
-                                      disabled={operacaoEmAndamento}
-                                      className="p-1 rounded text-slate-400 hover:text-rose-600 disabled:opacity-40"
-                                      title="Excluir"
-                                      aria-label="Excluir ajuste"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-4 gap-1 text-[11px] text-slate-600">
-                              <span>Sistema: {formatMoneyBRL(reg.saldo_sistema ?? 0)}</span>
-                              <span>Extrato: {formatMoneyBRL(reg.saldo_extrato ?? 0)}</span>
-                              <span>
-                                Diverg.: <ValorComSinal valor={delta} />
-                              </span>
-                              <span>
-                                Ajuste:{' '}
-                                {inativo ? (
-                                  '—'
-                                ) : reg.ajustado ? (
-                                  <ValorComSinal valor={delta} />
-                                ) : (
-                                  '—'
-                                )}
-                              </span>
-                            </div>
-                            {inativo && (
-                              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
-                                Registro inativo — sem efeito no saldo
-                              </p>
-                            )}
-                            {reg.observacao && (
-                              <p className="text-[11px] italic text-slate-400 break-words">
-                                {reg.observacao}
-                              </p>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                  {historico.length > limiteHistorico && (
-                    <button
-                      type="button"
-                      onClick={() => setLimiteHistorico((v) => v + 10)}
-                      className="text-xs font-medium text-violet-700 underline underline-offset-2"
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px] border-amber-300 text-amber-900 hover:bg-amber-100"
+                      onClick={() => toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)}
                     >
-                      Mostrar mais
-                    </button>
-                  )}
+                      Como ajustar o saldo de uma carteira?
+                    </Button>
+                  </div>
                 </div>
-              </>
+              </div>
+            ) : (
+              conta && (
+                <>
+                  {/* T1 — saldos e divergência */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="rounded-xl border bg-white p-3">
+                      <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                        Saldo informado (extrato)
+                      </p>
+                      <p className="text-sm font-bold text-slate-700 mt-1 tabular-nums">
+                        {saldoExtratoNum === null ? '—' : formatMoneyBRL(saldoExtratoNum)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border bg-white p-3">
+                      <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                        Saldo ARKAD
+                      </p>
+                      <p className="text-sm font-bold text-slate-700 mt-1 tabular-nums">
+                        {formatMoneyBRL(saldoSap)}
+                      </p>
+                    </div>
+                    <div
+                      className={`rounded-xl border p-3 ${
+                        divergencia === null
+                          ? 'bg-white'
+                          : divergencia === 0
+                            ? 'bg-emerald-50 border-emerald-200'
+                            : 'bg-amber-50 border-amber-200'
+                      }`}
+                    >
+                      <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                        Divergência
+                      </p>
+                      <p className="text-sm font-bold mt-1 tabular-nums">
+                        <ValorComSinal valor={divergencia} />
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* B3 — painel de EDIÇÃO (substitui o painel de registro enquanto aberto) */}
+                  {!modoConsulta && editandoReg && (
+                    <div
+                      ref={refPainelEdicao}
+                      className="rounded-xl border border-violet-300 bg-violet-50/60 p-4 space-y-3 scroll-mt-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-violet-900 uppercase tracking-wide flex items-center gap-1.5">
+                          <Pencil className="w-3.5 h-3.5" />
+                          Editar ajuste de {formatarDataBR(editandoReg.data_extrato)}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={fecharEdicao}
+                          disabled={editando}
+                          className="text-xs font-medium text-violet-700 underline underline-offset-2 hover:text-violet-900 disabled:opacity-50"
+                        >
+                          Cancelar edição
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        A edição <span className="font-semibold">substitui</span> o efeito deste
+                        ajuste (não soma) e preserva todas as demais movimentações da conta.
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="ca-editar-saldo"
+                            className="text-xs font-semibold text-slate-600"
+                          >
+                            Saldo real (extrato) *
+                          </Label>
+                          <Input
+                            id="ca-editar-saldo"
+                            inputMode="decimal"
+                            placeholder="0,00"
+                            value={editarSaldo}
+                            onChange={(e) => setEditarSaldo(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="ca-editar-data"
+                            className="text-xs font-semibold text-slate-600"
+                          >
+                            Data
+                          </Label>
+                          <Input
+                            id="ca-editar-data"
+                            type="date"
+                            value={editarData}
+                            onChange={(e) => setEditarData(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label
+                          htmlFor="ca-editar-obs"
+                          className="text-xs font-semibold text-slate-600"
+                        >
+                          Observação (opcional)
+                        </Label>
+                        <Input
+                          id="ca-editar-obs"
+                          placeholder="Ex.: rendimento, tarifa não lançada…"
+                          value={editarObs}
+                          onChange={(e) => setEditarObs(e.target.value)}
+                          maxLength={300}
+                        />
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          onClick={handleSalvarEdicao}
+                          disabled={editando || !editarSaldo.trim()}
+                          className="bg-violet-600 hover:bg-violet-700 text-white"
+                        >
+                          {editando ? 'Salvando edição…' : 'Salvar edição'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* T2 — fluxo Ajustar saldo (oculto em modoConsulta e durante edição) */}
+                  {!modoConsulta && !editandoReg && (
+                    <div className="rounded-xl border bg-slate-50/60 p-4 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="ca-saldo-extrato"
+                            className="text-xs font-semibold text-slate-600"
+                          >
+                            Saldo real (extrato) *
+                          </Label>
+                          <Input
+                            id="ca-saldo-extrato"
+                            inputMode="decimal"
+                            placeholder="0,00"
+                            value={saldoExtrato}
+                            onChange={(e) => setSaldoExtrato(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="ca-data" className="text-xs font-semibold text-slate-600">
+                            Data
+                          </Label>
+                          <Input
+                            id="ca-data"
+                            type="date"
+                            value={dataAjuste}
+                            onChange={(e) => setDataAjuste(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="ca-obs" className="text-xs font-semibold text-slate-600">
+                          Observação (opcional)
+                        </Label>
+                        <Input
+                          id="ca-obs"
+                          placeholder="Ex.: rendimento, tarifa não lançada…"
+                          value={observacao}
+                          onChange={(e) => setObservacao(e.target.value)}
+                          maxLength={300}
+                        />
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => onAbrirNovoLancamentoNaConta?.(contaId)}
+                          className="text-xs font-medium text-violet-700 underline underline-offset-2 hover:text-violet-900 text-left"
+                        >
+                          Registrar como lançamento comum
+                        </button>
+                        {/* B2.2a — conta bancária: ajuste segue a RPC registrar_ajuste_saldo_rpc */}
+                        <Button
+                          onClick={handleAjustar}
+                          disabled={salvando || saldoExtratoNum === null}
+                          className="bg-violet-600 hover:bg-violet-700 text-white"
+                        >
+                          <Scale className="w-4 h-4 mr-1" />
+                          {salvando ? 'Ajustando…' : 'Ajustar saldo'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* T3 — histórico da conta (Visualizar / Editar / Excluir — SEM Estornar) */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
+                      Histórico da conta
+                    </p>
+                    {historico.length === 0 ? (
+                      <p className="text-xs text-slate-400 py-3 text-center">
+                        Nenhuma conciliação ou ajuste registrado para esta conta.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 rounded-xl border">
+                        {historico.slice(0, limiteHistorico).map((reg) => {
+                          const delta = valorAjusteDe(reg)
+                          const inativo = linhaInativa(reg)
+                          return (
+                            <div key={reg.id} className="p-3 space-y-1.5 bg-white">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-700">
+                                  {formatarDataBR(reg.data_extrato)}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setDetalhe(reg)}
+                                    className="p-1 rounded text-slate-400 hover:text-violet-700"
+                                    title="Visualizar"
+                                    aria-label="Visualizar ajuste"
+                                  >
+                                    <Eye className="w-4 h-4" />
+                                  </button>
+                                  {podeOperar(reg) && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => abrirEdicao(reg)}
+                                        disabled={operacaoEmAndamento}
+                                        className="p-1 rounded text-slate-400 hover:text-violet-700 disabled:opacity-40"
+                                        title="Editar"
+                                        aria-label="Editar ajuste"
+                                      >
+                                        <Pencil className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          // B2.2a — carteira: exclusão bloqueada (RPCs
+                                          // não suportam carteiras) — sem abrir confirmação
+                                          if (carteiraId) {
+                                            toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)
+                                            return
+                                          }
+                                          setConfirmarExclusaoId(reg.id)
+                                        }}
+                                        disabled={operacaoEmAndamento}
+                                        className="p-1 rounded text-slate-400 hover:text-rose-600 disabled:opacity-40"
+                                        title="Excluir"
+                                        aria-label="Excluir ajuste"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-4 gap-1 text-[11px] text-slate-600">
+                                <span>Sistema: {formatMoneyBRL(reg.saldo_sistema ?? 0)}</span>
+                                <span>Extrato: {formatMoneyBRL(reg.saldo_extrato ?? 0)}</span>
+                                <span>
+                                  Diverg.: <ValorComSinal valor={delta} />
+                                </span>
+                                <span>
+                                  Ajuste:{' '}
+                                  {inativo ? (
+                                    '—'
+                                  ) : reg.ajustado ? (
+                                    <ValorComSinal valor={delta} />
+                                  ) : (
+                                    '—'
+                                  )}
+                                </span>
+                              </div>
+                              {inativo && (
+                                <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                                  Registro inativo — sem efeito no saldo
+                                </p>
+                              )}
+                              {reg.observacao && (
+                                <p className="text-[11px] italic text-slate-400 break-words">
+                                  {reg.observacao}
+                                </p>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {historico.length > limiteHistorico && (
+                      <button
+                        type="button"
+                        onClick={() => setLimiteHistorico((v) => v + 10)}
+                        className="text-xs font-medium text-violet-700 underline underline-offset-2"
+                      >
+                        Mostrar mais
+                      </button>
+                    )}
+                  </div>
+                </>
+              )
             )}
           </>
         )}

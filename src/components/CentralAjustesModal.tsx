@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { cn } from '@/lib/utils'
 import { smFullDialog } from '@/lib/responsive'
 import { CentralSaldoBancarioView } from '@/components/CentralSaldoBancarioView'
-import type { Conta } from '@/types/sap'
+import type { Conta, MeioPagamento } from '@/types/sap'
 
 export type { RegistroConciliacao } from '@/components/CentralSaldoBancarioView'
 
@@ -12,7 +12,12 @@ export interface CentralAjustesModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   contas: Conta[]
-  /** Filtro Origem ativo na página: conta pré-selecionada na view de saldo */
+  /**
+   * B2.2a — carteiras em espécie (meios_pagamento tipo DINHEIRO) listadas junto
+   * às contas no seletor "Conta Bancária/Carteira" da view de saldo.
+   */
+  carteiras?: MeioPagamento[]
+  /** Filtro Origem ativo na página: conta (ou carteira) pré-selecionada na view de saldo */
   contaInicialId?: string
   workspaceId?: string
   userId?: string
@@ -54,6 +59,7 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
   open,
   onOpenChange,
   contas,
+  carteiras = [],
   contaInicialId,
   workspaceId,
   userId,
@@ -188,6 +194,7 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
           /* T4 — a view de conciliação de saldo (a antiga Central), como está */
           <CentralSaldoBancarioView
             contas={contas}
+            carteiras={carteiras}
             contaInicialId={contaInicialId}
             workspaceId={workspaceId}
             userId={userId}
