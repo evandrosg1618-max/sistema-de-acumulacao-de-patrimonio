@@ -35,7 +35,11 @@ export interface RegistroConciliacao {
 
 export interface CentralSaldoBancarioViewProps {
   contas: Conta[]
-  /** Filtro Origem ativo na página: conta pré-selecionada na view */
+  /**
+   * Build B1 — conta pré-selecionada quando a origem do clique é identificável
+   * (filtro Origem da página ou edição de conta). Sem origem identificável o
+   * campo abre em branco e se torna obrigatório.
+   */
   contaInicialId?: string
   workspaceId?: string
   userId?: string
@@ -91,6 +95,14 @@ const ValorComSinal: React.FC<{ valor: number | null; className?: string }> = ({
  *    trava transacional no backend (FOR UPDATE + idempotência).
  * RPCs consumidas (Parte A, já vivas no banco): registrar_ajuste_saldo_rpc,
  * editar_ajuste_saldo_rpc e excluir_ajuste_saldo_rpc. Sem services/RPCs paralelos.
+ *
+ * Build B1 — renomeações e pré-seleção por origem: a funcionalidade passa a se
+ * chamar "Ajuste de Saldo Bancário/Carteira" (a Central lista carteiras numa
+ * próxima build; aqui o seletor continua listando apenas contas bancárias) e
+ * "Conta bancária" vira "Conta Bancária/Carteira". Quando há conta de origem
+ * identificável (contaInicialId) ela vem pré-selecionada; sem origem, o campo
+ * abre em branco, obrigatório (asterisco no rótulo) e os demais painéis só
+ * aparecem após a escolha.
  */
 export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> = ({
   contas,
@@ -101,10 +113,13 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   onDadosAlterados,
   onAbrirNovoLancamentoNaConta,
 }) => {
+  /**
+   * Build B1 — pré-seleção por origem: com conta de origem identificável ela já
+   * vem selecionada; sem origem identificável (ex.: entrada via Lançamentos) o
+   * campo abre EM BRANCO (antes: primeira conta) e passa a ser obrigatório.
+   */
   const [contaId, setContaId] = useState(() =>
-    contaInicialId && contas.some((c) => c.id === contaInicialId)
-      ? contaInicialId
-      : (contas[0]?.id ?? ''),
+    contaInicialId && contas.some((c) => c.id === contaInicialId) ? contaInicialId : '',
   )
   const [saldoExtrato, setSaldoExtrato] = useState('')
   const [dataAjuste, setDataAjuste] = useState(hojeISO())
@@ -455,15 +470,23 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
       >
         {contasBancarias.length === 0 ? (
           <div className="text-sm text-slate-500 py-6 text-center">
-            Nenhuma conta bancária cadastrada neste workspace.
+            Nenhuma conta bancária ou carteira cadastrada neste workspace.
           </div>
         ) : (
           <>
-            {/* T1 — seletor de conta */}
+            {/* T1 — seletor de conta (Build B1: renomeado e obrigatório sem origem) */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-600">Conta bancária</Label>
-              <Select value={contaId} onValueChange={setContaId} disabled={operacaoEmAndamento}>
-                <SelectTrigger className="w-full h-10">
+              <Label htmlFor="ca-selecao-conta" className="text-xs font-semibold text-slate-600">
+                Conta Bancária/Carteira <span className="text-rose-600">*</span>
+              </Label>
+              <Select
+                name="conta"
+                value={contaId}
+                onValueChange={setContaId}
+                disabled={operacaoEmAndamento}
+                required
+              >
+                <SelectTrigger id="ca-selecao-conta" aria-required="true" className="w-full h-10">
                   <SelectValue placeholder="Selecione a conta" />
                 </SelectTrigger>
                 <SelectContent className="max-h-64">
@@ -770,7 +793,8 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
           <div className="space-y-2">
             <p className="text-xs text-slate-700">
               <span className="font-semibold">
-                Deseja excluir este ajuste de saldo da conta &quot;{conta?.nome ?? '—'}&quot;?
+                Deseja excluir este ajuste de saldo bancário/carteira da conta &quot;
+                {conta?.nome ?? '—'}&quot;?
               </span>
             </p>
             <p className="text-xs text-slate-600">

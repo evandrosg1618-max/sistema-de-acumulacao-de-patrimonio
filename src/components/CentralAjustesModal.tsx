@@ -18,9 +18,14 @@ export interface CentralAjustesModalProps {
   userId?: string
   /**
    * T5c — modo consulta (Categorias & Subcategorias): a Central abre direto no
-   * card "Ajuste de Saldo Bancário", somente leitura (sem registrar/estornar).
+   * card "Ajuste de Saldo Bancário/Carteira", somente leitura (sem registrar/estornar).
    */
   modoConsulta?: boolean
+  /**
+   * Build B1 — tela inicial da Central: 'saldo' pula o menu de cards (usado pela
+   * edição de conta, que abre direto no ajuste com a conta pré-selecionada).
+   */
+  telaInicial?: Tela
   /** Recarrega saldos + lançamentos da página (após ajuste/estorno) */
   onDadosAlterados: () => Promise<void> | void
   /** Válvula de escape: fecha a Central e abre o Novo Lançamento na conta */
@@ -35,13 +40,14 @@ export interface CentralAjustesModalProps {
 }
 
 type Tela = 'inicio' | 'saldo'
+export type TelaCentralAjustes = Tela
 
 /**
  * D2.1-FINAL (T4) — Central de Ajustes vira tela INTERMEDIÁRIA com 2 cards:
  *  • "Ajuste de Fatura" → navega para a tela atual de ajustes de fatura
  *    (LancamentosPage com filtro de lançamentos do tipo ajuste), regras e
  *    subtipos intocados — a lógica não é duplicada aqui.
- *  • "Ajuste de Saldo Bancário" → view de conciliação de saldo (a antiga
+ *  • "Ajuste de Saldo Bancário/Carteira" → view de conciliação de saldo (a antiga
  *    Central), com saldos, divergência, histórico e estorno como está hoje.
  */
 export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
@@ -55,14 +61,16 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
   onDadosAlterados,
   onAbrirNovoLancamentoNaConta,
   onAbrirAjustesFatura,
+  telaInicial,
 }) => {
   const [tela, setTela] = useState<Tela>('inicio')
 
-  // Ao abrir: modoConsulta pula o início e vai direto ao Saldo Bancário (só leitura)
+  // Ao abrir: modoConsulta e telaInicial='saldo' pulam o início e vão direto ao
+  // Ajuste de Saldo Bancário/Carteira
   useEffect(() => {
-    if (open) setTela(modoConsulta ? 'saldo' : 'inicio')
+    if (open) setTela(modoConsulta || telaInicial === 'saldo' ? 'saldo' : 'inicio')
     if (!open) setTela('inicio')
-  }, [open, modoConsulta])
+  }, [open, modoConsulta, telaInicial])
 
   const fechar = () => onOpenChange(false)
 
@@ -90,7 +98,9 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
                 <ChevronLeft className="w-5 h-5" />
               </button>
             )}
-            <span>{tela === 'inicio' ? 'Central de Ajustes' : 'Ajuste de Saldo Bancário'}</span>
+            <span>
+              {tela === 'inicio' ? 'Central de Ajustes' : 'Ajuste de Saldo Bancário/Carteira'}
+            </span>
           </DialogTitle>
         </DialogHeader>
 
@@ -136,7 +146,7 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
                 </div>
               </button>
 
-              {/* Card 2 — Ajuste de Saldo Bancário */}
+              {/* Card 2 — Ajuste de Saldo Bancário/Carteira */}
               <button
                 type="button"
                 onClick={() => setTela('saldo')}
@@ -147,7 +157,9 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
                     <Landmark className="w-5 h-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-800">Ajuste de Saldo Bancário</p>
+                    <p className="text-sm font-bold text-slate-800">
+                      Ajuste de Saldo Bancário/Carteira
+                    </p>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                       Confere o saldo ARKAD com o saldo real e registra a diferença.
                     </p>

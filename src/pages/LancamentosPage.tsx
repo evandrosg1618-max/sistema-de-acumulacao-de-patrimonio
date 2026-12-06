@@ -703,9 +703,9 @@ export default function LancamentosPage() {
       const valorAjuste = Number(l.valor || 0)
       const dataAjusteStr = l.data ? l.data.split('-').reverse().join('/') : null
       setModalConfirmacaoConfig({
-        title: 'Excluir ajuste de saldo',
+        title: 'Excluir ajuste de saldo bancário/carteira',
         description:
-          `Deseja excluir este ajuste de saldo da conta "${nomeContaAjuste}"? ` +
+          `Deseja excluir este ajuste de saldo bancário/carteira da conta "${nomeContaAjuste}"? ` +
           'O lançamento será excluído e seu efeito será removido do saldo da conta.' +
           (dataAjusteStr ? `\n\nData: ${dataAjusteStr}` : '') +
           (l.valor !== null && l.valor !== undefined
@@ -719,12 +719,14 @@ export default function LancamentosPage() {
           await runWithLock(async () => {
             try {
               await lancamentoService.deleteComEscopo(l.id, wsId, 'este', user?.id)
-              toast.success('Ajuste de saldo excluído — efeito removido do saldo da conta.')
+              toast.success(
+                'Ajuste de saldo bancário/carteira excluído — efeito removido do saldo da conta.',
+              )
               await carregarDados()
               restaurarScrollAposCarregar()
             } catch (err: any) {
               toast.error(
-                'Não foi possível excluir o ajuste de saldo — ' +
+                'Não foi possível excluir o ajuste de saldo bancário/carteira — ' +
                   (err.message || 'verifique e clique novamente; se persistir, atualize a página.'),
               )
             }

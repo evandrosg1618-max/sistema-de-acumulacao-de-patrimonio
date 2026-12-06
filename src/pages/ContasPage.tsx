@@ -53,6 +53,7 @@ import {
 import { toast } from 'sonner'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
+import { CentralAjustesModal } from '@/components/CentralAjustesModal'
 
 const TIPOS_CONTA: { label: string; value: TipoConta; desc: string; icon: any }[] = [
   {
@@ -122,6 +123,16 @@ export default function ContasPage() {
 
   // Modal padrão de exclusão / bloqueio referencial com opção de arquivar (6.2)
   const [dialogExclusaoOpen, setDialogExclusaoOpen] = useState(false)
+
+  // Build B1 — Ajuste de Saldo Bancário/Carteira a partir da edição de conta:
+  // janela da Central aberta sobre o modal de edição, com a conta pré-selecionada
+  // (pré-seleção por origem) e, ao registrar o ajuste, a Central recarrega os
+  // dados e fecha, deixando o modal de edição aberto por trás.
+  const [ajusteOpen, setAjusteOpen] = useState(false)
+  const recarregarAposAjuste = async () => {
+    await carregarContas()
+    setAjusteOpen(false)
+  }
 
   // Parte A (0.0.161) — teclado virtual no modal de conta (formulário)
   const refCorpoTeclado = useTecladoVirtualVisivel(modalOpen)
@@ -487,7 +498,7 @@ export default function ContasPage() {
       {/* Modal: Cadastro/Edição de Conta */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="sm:max-w-lg">
-          <form onSubmit={handleSalvar}>
+          <form onSubmit={handleSalvar} className="relative">
             <DialogHeader>
               <DialogTitle>
                 {editingConta ? 'Editar Conta' : 'Nova Conta Bancária ou Reserva'}
@@ -538,6 +549,17 @@ export default function ContasPage() {
                   {TIPOS_CONTA.find((t) => t.value === tipo)?.desc}
                 </p>
               </div>
+
+              {editingConta && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full text-emerald-700 border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold"
+                  onClick={() => setAjusteOpen(true)}
+                >
+                  Ajustar Saldo da Conta
+                </Button>
+              )}
 
               {!editingConta && (
                 <div>
@@ -678,6 +700,21 @@ export default function ContasPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Build B1 — janela de Ajuste de Saldo Bancário/Carteira aberta pela
+          edição da conta (Conta Bancária/Carteira pré-selecionada por origem) */}
+      {editingConta && (
+        <CentralAjustesModal
+          open={ajusteOpen}
+          onOpenChange={setAjusteOpen}
+          contas={contas}
+          contaInicialId={editingConta.id}
+          telaInicial="saldo"
+          workspaceId={wsId || undefined}
+          userId={user?.id}
+          onDadosAlterados={recarregarAposAjuste}
+        />
+      )}
     </div>
   )
 }
