@@ -19,6 +19,8 @@ export interface CentralAjustesModalProps {
   carteiras?: MeioPagamento[]
   /** Filtro Origem ativo na página: conta (ou carteira) pré-selecionada na view de saldo */
   contaInicialId?: string
+  /** B2.2b — carteira (DINHEIRO) pré-selecionada na view de saldo ao abrir */
+  carteiraInicialId?: string
   workspaceId?: string
   userId?: string
   /**
@@ -61,6 +63,7 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
   contas,
   carteiras = [],
   contaInicialId,
+  carteiraInicialId,
   workspaceId,
   userId,
   modoConsulta = false,
@@ -196,6 +199,7 @@ export const CentralAjustesModal: React.FC<CentralAjustesModalProps> = ({
             contas={contas}
             carteiras={carteiras}
             contaInicialId={contaInicialId}
+            carteiraInicialId={carteiraInicialId}
             workspaceId={workspaceId}
             userId={userId}
             modoConsulta={modoConsulta}

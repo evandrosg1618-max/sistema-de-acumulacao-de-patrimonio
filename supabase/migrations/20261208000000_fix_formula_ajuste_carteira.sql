@@ -485,7 +485,7 @@ BEGIN
       AND p.proargnames[7] = 'p_meio_pagamento_id'
   ) THEN
     RAISE EXCEPTION 'Pós-condição falhou: assinatura do registrar não preserva os 6 parâmetros bancários na ordem anterior';
-  END IFaware;
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns

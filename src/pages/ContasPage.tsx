@@ -54,6 +54,9 @@ import { toast } from 'sonner'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
 import { CentralAjustesModal } from '@/components/CentralAjustesModal'
+import { meioPagamentoService } from '@/services/sap'
+import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
+import { Banknote, Scale } from 'lucide-react'
 
 const TIPOS_CONTA: { label: string; value: TipoConta; desc: string; icon: any }[] = [
   {
@@ -130,13 +133,28 @@ export default function ContasPage() {
   // dados e fecha, deixando o modal de edição aberto por trás.
   const [ajusteOpen, setAjusteOpen] = useState(false)
   const recarregarAposAjuste = async () => {
-    await carregarContas()
+    await Promise.all([carregarContas(), carregarCarteiras()])
     setAjusteOpen(false)
+    setAjusteCarteiraOpen(false)
+  }
+
+  // B3 — ajuste de carteira a partir da tela Minhas Contas: abre a Central direto
+  // na view de saldo com a carteira pré-selecionada (mesma RPC da conta).
+  const abrirAjusteCarteira = (m: any) => {
+    setCarteiraParaAjuste(m)
+    setAjusteCarteiraOpen(true)
   }
 
   // Parte A (0.0.161) — teclado virtual no modal de conta (formulário)
   const refCorpoTeclado = useTecladoVirtualVisivel(modalOpen)
   const [contaParaExcluir, setContaParaExcluir] = useState<Conta | null>(null)
+
+  // B3 — carteiras em espécie: um único card nesta tela listando as carteiras
+  // (DINHEIRO) com ícone/cor (padrão da B2 / SeletorVisualIconeCor) e saldo
+  // derivado pela MESMA fórmula da Central (meioPagamentoService.listDinheiroComSaldo).
+  const [carteiras, setCarteiras] = useState<any[]>([])
+  const [ajusteCarteiraOpen, setAjusteCarteiraOpen] = useState(false)
+  const [carteiraParaAjuste, setCarteiraParaAjuste] = useState<any>(null)
   const [bloqueioExclusao, setBloqueioExclusao] = useState<{
     bloqueado: boolean
     motivo?: string
@@ -159,8 +177,22 @@ export default function ContasPage() {
     }
   }
 
+  const carregarCarteiras = async () => {
+    if (!wsId) return
+    try {
+      // MESMA fonte da Página Inicial e da Central: valor_inicial ± lançamentos
+      // atribuídos (meio_pagamento_id, pago, não excluído — fórmula única B2.2b).
+      const lista = await meioPagamentoService.listDinheiroComSaldo(wsId, true)
+      setCarteiras(lista)
+    } catch (err: any) {
+      console.warn('Falha ao carregar carteiras em espécie:', err?.message)
+    }
+  }
+
   useEffect(() => {
     carregarContas()
+    carregarCarteiras()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsId])
 
   const abrirNovo = () => {
@@ -374,6 +406,92 @@ export default function ContasPage() {
           </div>
         </Card>
       </div>
+
+      {/* B3 — CARD ÚNICO: Carteira/Dinheiro em Espécie (substitui os 2 cards
+          duplicados "Carteiras em Espécie" que existiam nesta tela). Mesmo padrão
+          visual da B2 (ícone/cor via SeletorVisualIconeCor/renderIconePorId) e
+          mesma fórmula de saldo da Página Inicial e da Central. */}
+      <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+          <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Banknote className="w-5 h-5 text-emerald-600" />
+            Carteira/Dinheiro em Espécie
+          </CardTitle>
+          <Button
+            onClick={() => {
+              // Criação de carteiras continua no fluxo da Página Inicial/
+              // Meios de Pagamento — aqui o card é de consulta e ajuste.
+              setAjusteCarteiraOpen(true)
+            }}
+            variant="outline"
+            size="sm"
+            className="text-xs text-emerald-700 border-emerald-200 bg-emerald-50 hover:bg-emerald-100"
+          >
+            <Scale className="w-3.5 h-3.5 mr-1" />
+            Ajustar Saldo
+          </Button>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          {carteiras.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-400">
+              Nenhuma carteira em espécie cadastrada.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {carteiras.map((carteira) => {
+                const saldo = carteira.saldo_atual || 0
+                const isNegativo = saldo < 0
+                return (
+                  <div
+                    key={carteira.id}
+                    className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {/* Padrão da B2 — fallback wallet/verde p/ carteiras antigas */}
+                      <div
+                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs"
+                        style={{ backgroundColor: carteira.cor || '#10B981' }}
+                      >
+                        {renderIconePorId(carteira.icone || 'wallet', 'w-5 h-5')}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 text-sm md:text-base break-words">
+                          {carteira.nome}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">Dinheiro em espécie</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <div
+                          className={`font-bold text-sm md:text-base ${
+                            isNegativo ? 'text-rose-600' : 'text-emerald-600'
+                          }`}
+                        >
+                          {formatMoneyBRL(saldo)}
+                        </div>
+                        <div className="text-[11px] text-slate-400">Saldo atual</div>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => abrirAjusteCarteira(carteira)}
+                        title="Ajustar Saldo da Carteira"
+                        aria-label={`Ajustar Saldo da Carteira ${carteira.nome}`}
+                        className="h-8 w-8 text-slate-500 hover:text-slate-900"
+                      >
+                        <Scale className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Lista de Contas */}
       <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
@@ -703,18 +821,31 @@ export default function ContasPage() {
 
       {/* Build B1 — janela de Ajuste de Saldo Bancário/Carteira aberta pela
           edição da conta (Conta Bancária/Carteira pré-selecionada por origem) */}
-      {editingConta && (
-        <CentralAjustesModal
-          open={ajusteOpen}
-          onOpenChange={setAjusteOpen}
-          contas={contas}
-          contaInicialId={editingConta.id}
-          telaInicial="saldo"
-          workspaceId={wsId || undefined}
-          userId={user?.id}
-          onDadosAlterados={recarregarAposAjuste}
-        />
-      )}
+      <CentralAjustesModal
+        open={ajusteOpen}
+        onOpenChange={setAjusteOpen}
+        contas={contas}
+        contaInicialId={editingConta?.id}
+        telaInicial="saldo"
+        workspaceId={wsId || undefined}
+        userId={user?.id}
+        onDadosAlterados={recarregarAposAjuste}
+      />
+
+      {/* B3 — Central aberta com CARTEIRA pré-selecionada (botão balança do
+          card único "Carteira/Dinheiro em Espécie"); a mesma Central cobre
+          conta e carteira (p_meio_pagamento_id na RPC única). */}
+      <CentralAjustesModal
+        open={ajusteCarteiraOpen}
+        onOpenChange={setAjusteCarteiraOpen}
+        contas={contas}
+        carteiras={carteiras}
+        carteiraInicialId={carteiraParaAjuste?.id}
+        telaInicial="saldo"
+        workspaceId={wsId || undefined}
+        userId={user?.id}
+        onDadosAlterados={recarregarAposAjuste}
+      />
     </div>
   )
 }

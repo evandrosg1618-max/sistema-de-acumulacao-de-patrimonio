@@ -54,6 +54,10 @@ export interface CentralSaldoBancarioViewProps {
    * carteira (pré-seleção pelo lápis "Ajustar Saldo da Carteira").
    */
   contaInicialId?: string
+  /** B2.2b — carteira (DINHEIRO) pré-selecionada ao abrir pelo card único da
+      tela Minhas Contas (ContasPage). Separado do contaInicialId para não
+      ambiguar a pré-seleção quando um id existe nos dois conjuntos. */
+  carteiraInicialId?: string
   workspaceId?: string
   userId?: string
   /**
@@ -124,6 +128,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   contas,
   carteiras = [],
   contaInicialId,
+  carteiraInicialId,
   workspaceId,
   userId,
   modoConsulta = false,
@@ -141,7 +146,11 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   // B2.2a — carteira pré-selecionada (o id da carteira NÃO entra no contaId:
   // evita gravar conta_id = id de carteira nas RPCs). Guardado em estado próprio.
   const [carteiraId, setCarteiraId] = useState(() =>
-    contaInicialId && carteiras.some((m) => m.id === contaInicialId) ? contaInicialId : '',
+    carteiraInicialId && carteiras.some((m) => m.id === carteiraInicialId)
+      ? carteiraInicialId
+      : contaInicialId && carteiras.some((m) => m.id === contaInicialId)
+        ? contaInicialId
+        : '',
   )
   const [saldoExtrato, setSaldoExtrato] = useState('')
   const [dataAjuste, setDataAjuste] = useState(hojeISO())
