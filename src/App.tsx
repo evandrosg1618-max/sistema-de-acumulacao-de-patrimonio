@@ -24,6 +24,7 @@ import PlaceholderPage from './pages/PlaceholderPage'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import ForgotPassword from './pages/ForgotPassword'
+import RedefinirSenha from './pages/RedefinirSenha'
 import ConvitePage from './pages/ConvitePage'
 import NotFound from './pages/NotFound'
 
@@ -101,6 +102,10 @@ const AppRoutes = () => (
         </PublicRoute>
       }
     />
+    {/* Rota pública de redefinição de senha — destino do link do e-mail de recuperação.
+        Fora da guarda de autenticação: durante o recovery o usuário tem sessão temporária,
+        e PublicRoute redirecionaria para "/" antes de a nova senha ser definida. */}
+    <Route path="/redefinir-senha" element={<RedefinirSenha />} />
     {/* Rota Pública de Convite */}
     <Route path="/convite/:token" element={<ConvitePage />} />
 
