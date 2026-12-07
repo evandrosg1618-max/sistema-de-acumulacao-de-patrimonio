@@ -1346,8 +1346,9 @@ export default function Index() {
                   <span>Adicionar</span>
                 </button>
                 <span className="text-slate-300">•</span>
+                {/* B3 — Gerenciar leva a MINHAS CONTAS (não mais Meios de Pagamento) */}
                 <Link
-                  to="/meios-pagamento"
+                  to="/contas"
                   className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1"
                 >
                   <span>Gerenciar</span>

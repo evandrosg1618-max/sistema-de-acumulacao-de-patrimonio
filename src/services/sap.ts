@@ -1166,30 +1166,38 @@ export const meioPagamentoService = {
     const carteiras = (data || []) as Array<Record<string, any>>
     if (carteiras.length === 0) return []
 
-    // Buscar lançamentos de DINHEIRO para computar o saldo consolidado de espécie
-    // Entradas (receitas) aumentam o saldo físico, Saídas (despesas) diminuem
-    const { data: lancs } = await db
+    // B2.2b fix — MESMA fórmula da RPC registrar_ajuste_saldo_rpc e da Central de
+    // Ajustes: saldo da carteira = valor_inicial + Σ lançamentos ATRIBUÍDOS à
+    // carteira (meio_pagamento_id da carteira, pago, não excluído, não cancelado,
+    // receita soma / despesa subtrai). Lançamentos DINHEIRO sem carteira
+    // (meio_pagamento_id null, legado) NÃO entram em carteira nenhuma; eles
+    // continuam visíveis em Lançamentos como "sem carteira".
+    // afeta_resultado: TODOS os lançamentos da carteira contam (inclusive ajustes),
+    // critério unificado com a Central.
+    const { data: lancs, error: errLancs } = await db
       .from('lancamentos')
-      .select('tipo, valor, data, status_pagamento')
+      .select('meio_pagamento_id, tipo, valor')
       .eq('workspace_id', workspaceId)
-      .eq('meio_pagamento_tipo', 'DINHEIRO')
+      .eq('status_pagamento', 'pago')
+      .neq('status_pagamento', 'cancelado')
       .is('deleted_at', null)
+      .in('tipo', ['receita', 'despesa'])
+      .not('meio_pagamento_id', 'is', null)
 
-    let totalDinheiroGeral = 0
+    if (errLancs) throw errLancs
+
+    const somasPorCarteira: Record<string, number> = {}
     for (const l of lancs || []) {
+      const mp = (l as any).meio_pagamento_id
+      if (!mp) continue
       const v = Number(l.valor || 0)
-      if (l.tipo === 'receita') {
-        totalDinheiroGeral += v
-      } else if (l.tipo === 'despesa') {
-        totalDinheiroGeral -= v
-      }
+      somasPorCarteira[mp] = (somasPorCarteira[mp] || 0) + (l.tipo === 'receita' ? v : -v)
     }
 
-    // Se houver mais de uma carteira em espécie cadastrada, a primeira/principal reflete o saldo geral
-    // Build B2: saldo da carteira = valor_inicial ± lançamentos de DINHEIRO (cor/icone vindos da linha).
-    return carteiras.map((c, index) => ({
+    return carteiras.map((c) => ({
       ...c,
-      saldo_atual: (index === 0 ? totalDinheiroGeral : 0) + Number(c.valor_inicial || 0),
+      saldo_atual:
+        Math.round((Number(c.valor_inicial || 0) + (somasPorCarteira[c.id] || 0)) * 100) / 100,
     }))
   },
 

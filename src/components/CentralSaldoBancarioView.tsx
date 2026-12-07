@@ -990,6 +990,89 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                 </div>
               </div>
             )}
+            {/* T3 — HISTÓRICO DE AJUSTES (conta bancária E carteira). Regressão 0.0.209/0.0.210:
+                a listagem tinha sido removida da renderização; restaurada aqui, igual à
+                versão que funcionava na 0.0.159 (Central de Ajustes homologada). */}
+            {historico.length > 0 && (
+              <div className="rounded-xl border bg-white overflow-hidden">
+                <div className="p-4 pb-2 flex items-center justify-between">
+                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                    Histórico de ajustes ({historico.length})
+                  </p>
+                  {limiteHistorico < historico.length && (
+                    <button
+                      type="button"
+                      onClick={() => setLimiteHistorico((n) => n + 10)}
+                      className="text-xs font-semibold text-violet-600 hover:text-violet-800"
+                    >
+                      Ver mais
+                    </button>
+                  )}
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {historico.slice(0, limiteHistorico).map((reg) => {
+                    const inativa = linhaInativa(reg)
+                    const valor = valorAjusteDe(reg)
+                    return (
+                      <div key={reg.id} className="p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded ${
+                                  inativa
+                                    ? 'bg-slate-100 text-slate-400'
+                                    : 'bg-emerald-50 text-emerald-700'
+                                }`}
+                              >
+                                {inativa ? 'Inativo' : 'Ativo'}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-700">
+                                {formatarDataBR(reg.data_extrato)}
+                              </span>
+                            </div>
+                            {reg.observacao && (
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {reg.observacao}
+                              </p>
+                            )}
+                          </div>
+                          <div className="text-sm font-bold tabular-nums shrink-0">
+                            <ValorComSinal valor={valor} />
+                          </div>
+                        </div>
+                        {/* B3 — ações Visualizar/Editar/Excluir por linha (item 11 do PDF) */}
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setDetalhe(reg)}
+                            className="text-xs font-semibold text-violet-600 hover:text-violet-800"
+                          >
+                            Visualizar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => abrirEdicao(reg)}
+                            disabled={!podeOperar(reg)}
+                            className="text-xs font-semibold text-slate-600 hover:text-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmarExclusaoId(reg.id)}
+                            disabled={!podeOperar(reg)}
+                            className="text-xs font-semibold text-rose-600 hover:text-rose-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
