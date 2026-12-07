@@ -22,8 +22,6 @@ import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
 /** B2.2a — padrão visual de carteira em espécie (mesmos valores de MeiosPagamentoPage) */
 const COR_PADRAO_CARTEIRA = '#10B981'
 const ICONE_PADRAO_CARTEIRA = 'wallet'
-/** B2.2a — aviso EXATO do bloqueio de ajuste sobre carteiras (decisão do usuário) */
-const AVISO_CARTEIRA_NAO_AJUSTAVEL = 'Ajuste de carteira será liberado na próxima atualização'
 
 export interface RegistroConciliacao {
   id: string
@@ -45,7 +43,8 @@ export interface CentralSaldoBancarioViewProps {
   /**
    * B2.2a — carteiras em espécie (meios_pagamento tipo DINHEIRO, com saldo
    * derivado — já vem pronto de meioPagamentoService.listDinheiroComSaldo).
-   * Listadas no seletor abaixo das contas; ajuste/editar/excluir BLOQUEADOS.
+   * Listadas no seletor abaixo das contas; B2.2b — ajustar/editar/excluir
+   * habilitados sobre carteira pelas MESMAS RPCs do fluxo bancário.
    */
   carteiras?: MeioPagamento[]
   /**
@@ -109,10 +108,13 @@ const ValorComSinal: React.FC<{ valor: number | null; className?: string }> = ({
  *    trava transacional no backend (FOR UPDATE + idempotência).
  * RPCs consumidas (Parte A, já vivas no banco): registrar_ajuste_saldo_rpc,
  * editar_ajuste_saldo_rpc e excluir_ajuste_saldo_rpc. Sem services/RPCs paralelos.
+ * B2.2b — carteiras em espécie ajustáveis pela MESMA registrar_ajuste_saldo_rpc
+ * (p_meio_pagamento_id); editar/excluir de carteira via par estornar_ajuste_saldo_rpc
+ * + registrar (a editar/excluir bancárias rejeitam carteiras). Nenhum aviso de
+ * bloqueio: a carteira segue o MESMO fluxo da conta bancária.
  *
  * Build B1 — renomeações e pré-seleção por origem: a funcionalidade passa a se
- * chamar "Ajuste de Saldo Bancário/Carteira" (a Central lista carteiras numa
- * próxima build; aqui o seletor continua listando apenas contas bancárias) e
+ * chamar "Ajuste de Saldo Bancário/Carteira" (seletor lista contas + carteiras) e
  * "Conta bancária" vira "Conta Bancária/Carteira". Quando há conta de origem
  * identificável (contaInicialId) ela vem pré-selecionada; sem origem, o campo
  * abre em branco, obrigatório (asterisco no rótulo) e os demais painéis só
@@ -180,28 +182,102 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   const carregarSaldos = useCallback(async () => {
     if (!workspaceId) return
     try {
-      const { data, error } = await supabase
-        .from('contas')
-        .select('id, saldo_atual')
-        .eq('workspace_id', workspaceId)
-        .is('deleted_at', null)
+      const [{ data, error }, { data: meios, error: errMeios }] = await Promise.all([
+        supabase
+          .from('contas')
+          .select('id, saldo_atual')
+          .eq('workspace_id', workspaceId)
+          .is('deleted_at', null),
+        supabase
+          .from('meios_pagamento')
+          .select('id, valor_inicial')
+          .eq('workspace_id', workspaceId)
+          .eq('tipo', 'DINHEIRO')
+          .eq('ativo', true),
+      ])
       if (error) throw error
+      if (errMeios) throw errMeios
       const mapa: Record<string, number> = {}
       ;(data || []).forEach((c: any) => {
         mapa[c.id] = Number(c.saldo_atual || 0)
       })
+      // B2.2b — saldo DERIVADO da carteira = valor inicial ± lançamentos atribuídos
+      // (mesma fórmula da RPC registrar_ajuste_saldo_rpc — fonte única de verdade)
+      for (const m of meios || []) {
+        const { data: lancs, error: errLanc } = await supabase
+          .from('lancamentos')
+          .select('tipo, valor')
+          .eq('workspace_id', workspaceId)
+          .eq('meio_pagamento_id', (m as any).id)
+          .is('deleted_at', null)
+          .neq('status_pagamento', 'cancelado')
+          .in('tipo', ['receita', 'despesa'])
+        if (errLanc) throw errLanc
+        const soma = (lancs || []).reduce(
+          (acc, l: any) =>
+            acc + (l.tipo === 'receita' ? Number(l.valor || 0) : -Number(l.valor || 0)),
+          0,
+        )
+        mapa[(m as any).id] = Math.round((Number((m as any).valor_inicial || 0) + soma) * 100) / 100
+      }
       setSaldos(mapa)
     } catch (e: any) {
       console.warn('Central de Ajustes: falha ao carregar saldos das contas:', e?.message)
     }
   }, [workspaceId])
 
+  /**
+   * B2.2b — histórico do alvo selecionado:
+   *  • Conta: conciliações_conta + lançamentos 'ajuste_saldo_conta' sem conciliação
+   *    (fonte secundária, caminho antigo) — como já era;
+   *  • Carteira: NÃO há conciliações_conta (saldo é derivado) — o histórico são os
+   *    lançamentos do ajuste de carteira (receita/despesa atribuídos à carteira),
+   *    incluindo os excluídos/estornados (deleted_at) para exibir como inativos.
+   */
   const carregarHistorico = useCallback(async () => {
-    if (!workspaceId || !contaId) {
+    if (!workspaceId) {
+      setHistorico([])
+      return
+    }
+    const alvoId = carteiraId || contaId
+    if (!alvoId) {
       setHistorico([])
       return
     }
     try {
+      if (carteiraId) {
+        const { data: lancs, error: errLancs } = await supabase
+          .from('lancamentos')
+          .select(
+            'id, data, valor, tipo, status_pagamento, observacao, created_at, meio_pagamento_id, subtipo_ajuste, deleted_at',
+          )
+          .eq('workspace_id', workspaceId)
+          .eq('subtipo_ajuste', 'ajuste_saldo_conta')
+          .eq('meio_pagamento_id', carteiraId)
+          .order('data', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(100)
+        if (errLancs) throw errLancs
+        const historicoCarteira: RegistroConciliacao[] = (lancs || [])
+          .filter((l: any) => l.tipo === 'receita' || l.tipo === 'despesa')
+          .map((l: any) => ({
+            id: l.id,
+            conta_id: l.meio_pagamento_id,
+            data_extrato: l.data,
+            saldo_sistema: null,
+            saldo_extrato: null,
+            divergencia:
+              Math.round(Number(l.valor || 0) * (l.tipo === 'despesa' ? -1 : 1) * 100) / 100,
+            ajustado: l.status_pagamento === 'pago' && l.deleted_at === null,
+            lancamento_ajuste_id: l.id,
+            observacao: l.observacao || null,
+            created_at: l.created_at || '',
+            origemLancamento: true,
+          }))
+        setHistorico(historicoCarteira)
+        return
+      }
+
       const { data, error } = await supabase
         .from('conciliacoes_conta')
         .select('*')
@@ -249,7 +325,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
       console.warn('Central de Ajustes: falha ao carregar histórico:', e?.message)
       setHistorico([])
     }
-  }, [workspaceId, contaId])
+  }, [workspaceId, contaId, carteiraId])
 
   useEffect(() => {
     if (workspaceId) {
@@ -259,16 +335,18 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   }, [workspaceId])
 
   useEffect(() => {
-    if (workspaceId && contaId) {
+    if (workspaceId && (contaId || carteiraId)) {
       void carregarHistorico()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, contaId])
+  }, [workspaceId, contaId, carteiraId])
 
   const conta = contas.find((c) => c.id === contaId) || null
   const carteiraSelecionada = carteiras.find((m) => m.id === carteiraId) || null
   const saldoSap = carteiraSelecionada
-    ? carteiraSelecionada.saldo_atual || 0
+    ? saldos[carteiraId] !== undefined
+      ? saldos[carteiraId]
+      : carteiraSelecionada.saldo_atual || 0
     : contaId && saldos[contaId] !== undefined
       ? saldos[contaId]
       : (conta?.saldo_atual ?? 0)
@@ -282,13 +360,9 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
    * SEM bloqueio. Sucesso do toast só após a resposta real da RPC.
    */
   const handleAjustar = async () => {
-    // B2.2a — carteira não é ajustável pelas RPCs (bloqueio defensivo: mesmo que
-    // o painel de ajuste fosse alcançado, NADA grava; toast com o aviso exato).
-    if (carteiraId) {
-      toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)
-      return
-    }
-    if (!workspaceId || !contaId) return
+    // B2.2b — MESMA RPC em toda entrada: carteira vai como p_meio_pagamento_id,
+    // conta bancária como p_conta_id (a RPC exige UM alvo, nunca os dois).
+    if (!workspaceId || (!contaId && !carteiraId)) return
     if (salvando) return // proteção duplo clique (item 19 do PDF)
     if (saldoExtratoNum === null) {
       toast.error('Informe o saldo real (extrato).')
@@ -298,7 +372,8 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
     try {
       const { data, error } = await supabase.rpc('registrar_ajuste_saldo_rpc', {
         p_workspace_id: workspaceId,
-        p_conta_id: contaId,
+        p_conta_id: carteiraId ? null : contaId,
+        p_meio_pagamento_id: carteiraId || null,
         p_saldo_real: saldoExtratoNum,
         p_data: dataAjuste,
         p_observacao: observacao.trim() || undefined,
@@ -342,11 +417,6 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   }
 
   const abrirEdicao = (reg: RegistroConciliacao) => {
-    // B2.2a — carteira: editar/excluir bloqueados (RPCs não suportam carteiras)
-    if (carteiraId) {
-      toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)
-      return
-    }
     setEditandoReg(reg)
     setEditarSaldo(reg.saldo_extrato !== null ? formatMoneyBRL(reg.saldo_extrato) : '')
     setEditarData(reg.data_extrato || hojeISO())
@@ -366,6 +436,9 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
    * B3 — Editar SUBSTITUI o efeito do ajuste (não soma): a RPC recalcula o novo
    * ajuste sobre o saldo-base da conciliação original e aplica o delta
    * (novo − original), preservando as movimentações posteriores.
+   * B2.2b — carteira: editar_ajuste_saldo_rpc é exclusivo do fluxo bancário
+   * (rejeita carteiras); a edição da carteira usa o PAR estornar + registrar
+   * (exatamente o par que a B2.2b exige), com a MESMA semântica de substituição.
    */
   const handleSalvarEdicao = async () => {
     if (!workspaceId || !editandoReg?.lancamento_ajuste_id) {
@@ -382,6 +455,52 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
     }
     setEditando(true)
     try {
+      if (carteiraId) {
+        // B2.2b — carteira: estornar o ajuste antigo e registrar o novo pela MESMA
+        // RPC registrar_ajuste_saldo_rpc — editar substitui o efeito do anterior.
+        const { data: dataEstorno, error: errEstorno } = await supabase.rpc(
+          'estornar_ajuste_saldo_rpc',
+          {
+            p_workspace_id: workspaceId,
+            p_lancamento_id: editandoReg.lancamento_ajuste_id,
+            p_user_id: userId || undefined,
+          },
+        )
+        if (errEstorno) throw errEstorno
+        const resEstorno: any = dataEstorno
+        if (resEstorno?.sucesso === false) {
+          throw new Error(
+            String(resEstorno.mensagem || 'Falha ao substituir o ajuste da carteira.'),
+          )
+        }
+        const { data, error } = await supabase.rpc('registrar_ajuste_saldo_rpc', {
+          p_workspace_id: workspaceId,
+          p_conta_id: null,
+          p_meio_pagamento_id: carteiraId,
+          p_saldo_real: novoSaldoReal,
+          p_data: editarData,
+          p_observacao: editarObs.trim() || undefined,
+          p_user_id: userId || undefined,
+        })
+        if (error) throw error
+        const res: any = data
+        if (res?.sucesso === false) {
+          throw new Error(String(res.mensagem || 'Falha ao editar o ajuste de saldo.'))
+        }
+        if (res?.sem_ajuste) {
+          toast.info(res?.mensagem || 'Nenhum ajuste é necessário com o saldo informado.')
+        } else {
+          const delta = Number(res?.ajuste || 0)
+          toast.success(
+            `Ajuste corrigido para ${delta >= 0 ? '+' : '-'}${formatMoneyBRL(Math.abs(delta))}`,
+          )
+        }
+        setEditandoReg(null)
+        await carregarSaldos()
+        await carregarHistorico()
+        await onDadosAlterados()
+        return
+      }
       const { data, error } = await supabase.rpc('editar_ajuste_saldo_rpc', {
         p_workspace_id: workspaceId,
         p_lancamento_id: editandoReg.lancamento_ajuste_id,
@@ -433,7 +552,11 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
     if (excluindoId) return // proteção duplo clique (item 19 do PDF)
     setExcluindoId(reg.id)
     try {
-      const { data, error } = await supabase.rpc('excluir_ajuste_saldo_rpc', {
+      // B2.2b — MESMA RPC em toda entrada: carteira usa estornar_ajuste_saldo_rpc
+      // (que remove o efeito do ajuste da carteira e preserva movimentações
+      // posteriores), conta bancária usa excluir_ajuste_saldo_rpc — como já era.
+      const rpcExclusao = carteiraId ? 'estornar_ajuste_saldo_rpc' : 'excluir_ajuste_saldo_rpc'
+      const { data, error } = await supabase.rpc(rpcExclusao, {
         p_workspace_id: workspaceId,
         p_lancamento_id: reg.lancamento_ajuste_id,
         p_user_id: userId || undefined,
@@ -586,7 +709,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                         <span className="truncate">{o.nome}</span>
                         {o.carteira && (
                           <span className="text-[10px] font-semibold text-slate-400">
-                            (carteira — ajuste em breve)
+                            (carteira)
                           </span>
                         )}
                       </span>
@@ -596,8 +719,8 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
               </Select>
             </div>
 
-            {/* B2.2a — carteira selecionada: painel informativo com saldo derivado.
-                SEM ajuste/edição/exclusão — RPCs não suportam carteiras. */}
+            {/* B2.2b — carteira selecionada: MESMO fluxo da conta bancária
+                (ajustar/editar/excluir pelas MESMAS RPCs, via p_meio_pagamento_id) */}
             {carteiraSelecionada ? (
               <div className="rounded-xl border p-4 space-y-3 bg-white">
                 <div className="flex items-center gap-2">
@@ -655,27 +778,20 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                     </p>
                   </div>
                 </div>
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                  <Scale className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div className="space-y-2 min-w-0">
-                    <p className="text-xs font-semibold text-amber-900">
-                      {AVISO_CARTEIRA_NAO_AJUSTAVEL}
-                    </p>
-                    {saldoExtrato.trim() && saldoExtratoNum !== null && (
-                      <p className="text-[11px] text-slate-500">
-                        Divergência calculada: <ValorComSinal valor={divergencia} />
-                      </p>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-[11px] border-amber-300 text-amber-900 hover:bg-amber-100"
-                      onClick={() => toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)}
-                    >
-                      Como ajustar o saldo de uma carteira?
-                    </Button>
-                  </div>
-                </div>
+                {/* B2.2b — saldo resultante previsto = saldo derivado atual + divergência
+                    (idêntico ao bancário: onde a carteira vai parar após o ajuste) */}
+                {saldoExtratoNum !== null && divergencia !== null && (
+                  <p className="text-[11px] text-slate-500">
+                    Saldo resultante previsto após o ajuste:{' '}
+                    <span className="font-semibold tabular-nums">
+                      {formatMoneyBRL(Math.round((saldoSap + divergencia) * 100) / 100)}
+                    </span>
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  O ajuste grava como lançamento atribuído à carteira (saldo derivado = valor
+                  inicial ± lançamentos), pelas MESMAS RPCs do fluxo bancário.
+                </p>
               </div>
             ) : (
               conta && (
@@ -849,7 +965,8 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                         >
                           Registrar como lançamento comum
                         </button>
-                        {/* B2.2a — conta bancária: ajuste segue a RPC registrar_ajuste_saldo_rpc */}
+                        {/* B2.2b — ajuste (conta OU carteira) segue a MESMA RPC
+                            registrar_ajuste_saldo_rpc (p_meio_pagamento_id p/ carteira) */}
                         <Button
                           onClick={handleAjustar}
                           disabled={salvando || saldoExtratoNum === null}
@@ -907,12 +1024,8 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          // B2.2a — carteira: exclusão bloqueada (RPCs
-                                          // não suportam carteiras) — sem abrir confirmação
-                                          if (carteiraId) {
-                                            toast.info(AVISO_CARTEIRA_NAO_AJUSTAVEL)
-                                            return
-                                          }
+                                          // B2.2b — carteira habilitada: MESMA RPC
+                                          // estornar_ajuste_saldo_rpc do fluxo bancário
                                           setConfirmarExclusaoId(reg.id)
                                         }}
                                         disabled={operacaoEmAndamento}
