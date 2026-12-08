@@ -350,6 +350,7 @@ export const contaService = {
       .select('*')
       .eq('workspace_id', workspaceId)
       .is('deleted_at', null)
+      .order('ordem', { ascending: true, nullsFirst: false })
       .order('nome', { ascending: true })
 
     if (!incluirInativas) {
@@ -904,6 +905,7 @@ export const cartaoService = {
       .select('*')
       .eq('workspace_id', workspaceId)
       .is('deleted_at', null)
+      .order('ordem', { ascending: true, nullsFirst: false })
       .order('nome', { ascending: true })
 
     if (!incluirInativos) {
@@ -1178,6 +1180,7 @@ export const meioPagamentoService = {
       .select('*')
       .eq('workspace_id', workspaceId)
       .eq('tipo', 'DINHEIRO')
+      .order('ordem', { ascending: true, nullsFirst: false })
       .order('created_at', { ascending: true })
 
     if (apenasAtivos) {

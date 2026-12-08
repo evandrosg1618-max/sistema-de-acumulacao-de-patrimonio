@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
+import { ordenarPorOrdem } from '@/hooks/useOrdenacaoMenu'
 import { useGlobalLoading } from '@/contexts/LoadingContext'
 import {
   contaService,
@@ -994,7 +995,16 @@ export default function Index() {
 
   // Build C 1.2 — a visualização exibe SOMENTE as contas marcadas
   // (null = todas marcadas = estado de abertura).
-  const contasFiltradas = contasVisiveis ? contas.filter((c) => contasVisiveis.has(c.id)) : contas
+  const contasFiltradas = contasVisiveis
+    ? contasOrdenadas.filter((c) => contasVisiveis.has(c.id))
+    : contasOrdenadas
+
+  // Build D2 — os cards da Página Inicial (Minhas Contas, Carteira & Dinheiro em
+  // Espécie e Meus Cartões) respeitam a MESMA ordem manual persistida nos menus
+  // (ordem ASC, nulls por último, empate por nome). Sem arraste aqui.
+  const contasOrdenadas = ordenarPorOrdem(contas)
+  const carteirasOrdenadas = ordenarPorOrdem(carteirasDinheiro as any[])
+  const cartoesOrdenados = ordenarPorOrdem(cartoes as any[])
 
   const handleSalvarLancamentoVisaoGeral = async (dados: any, criarOutro = false) => {
     if (!wsId) return
@@ -1401,7 +1411,7 @@ export default function Index() {
                   </Link>
                 </div>
               ) : (
-                carteirasDinheiro.map((carteira) => {
+                carteirasOrdenadas.map((carteira) => {
                   const saldo = carteira.saldo_atual || 0
                   const isNegativo = saldo < 0
                   return (
@@ -1612,7 +1622,7 @@ export default function Index() {
                   </Link>
                 </div>
               ) : (
-                cartoes.map((cartao) => {
+                cartoesOrdenados.map((cartao) => {
                   const fatura = cartao.fatura_atual || 0
                   const resumo = resumosFatura[cartao.id]
                   const totalComp = cartao.total_comprometido || fatura

@@ -133,6 +133,8 @@ export interface Conta {
   created_at: string
   updated_at: string
   deleted_at?: string | null
+  // Build D2 — ordem manual de exibição (ASC, nulls por último)
+  ordem?: number | null
 }
 
 export interface CarteiraDinheiro {
@@ -164,6 +166,8 @@ export interface Cartao {
   deleted_at?: string | null
   fatura_atual?: number
   total_comprometido?: number
+  // Build D2 — ordem manual de exibição (ASC, nulls por último)
+  ordem?: number | null
 }
 
 export interface MeioPagamento {
@@ -182,6 +186,8 @@ export interface MeioPagamento {
   // Build B2 — carteiras (tipo DINHEIRO): visual e valor inicial
   icone?: string | null
   valor_inicial?: number
+  // Build D2 — ordem manual de exibição (ASC, nulls por último)
+  ordem?: number | null
 }
 
 export interface Categoria {

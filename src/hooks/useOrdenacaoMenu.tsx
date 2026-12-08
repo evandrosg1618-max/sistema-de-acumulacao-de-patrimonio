@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { supabase } from '@/lib/supabase'
+import { supabase } from '@/lib/supabase/client'
+
+const db = supabase as any
 
 /**
  * Build D2 — utilitários de ordenação manual dos menus Contas / Carteiras /
@@ -25,7 +27,7 @@ export function ordenarPorOrdem<T extends ItemComOrdem>(lista: T[]): T[] {
 
 /** Atribui ordem inicial (fim da lista) a um registro novo do workspace. */
 async function proximaOrdem(tabela: 'contas' | 'cartoes' | 'meios_pagamento', workspaceId: string) {
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from(tabela)
     .select('ordem')
     .eq('workspace_id', workspaceId)
@@ -47,7 +49,7 @@ async function persistirOrdem(
   idsEmOrdem: string[],
 ): Promise<void> {
   const updates = idsEmOrdem.map((id, indice) =>
-    supabase
+    db
       .from(tabela)
       .update({ ordem: indice + 1, updated_at: new Date().toISOString() })
       .eq('id', id)
@@ -65,7 +67,7 @@ export async function garantirOrdemInicial(
   id: string,
 ): Promise<void> {
   const ordem = await proximaOrdem(tabela, workspaceId)
-  await supabase
+  await db
     .from(tabela)
     .update({ ordem, updated_at: new Date().toISOString() })
     .eq('id', id)
@@ -108,6 +110,19 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   }, [listaAssinatura])
 
   const comecarArraste = (id: string) => setArrastandoId(id)
+
+  // Soltar fora de outra alça (ou cancelamento do toque) também finaliza.
+  useEffect(() => {
+    if (!arrastandoId) return
+    const encerrar = () => finalizarArraste()
+    window.addEventListener('pointerup', encerrar)
+    window.addEventListener('pointercancel', encerrar)
+    return () => {
+      window.removeEventListener('pointerup', encerrar)
+      window.removeEventListener('pointercancel', encerrar)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrastandoId])
 
   const finalizarArraste = async () => {
     const atual = ordemLocalRef.current
@@ -159,6 +174,7 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
  * Encapsula o comportamento de arraste (pointer events + teclado acessível).
  */
 export function AlcaArraste({
+  idItem,
   onComecar,
   onMoverAte,
   onFinalizar,
@@ -166,6 +182,7 @@ export function AlcaArraste({
   visivel,
   ativo,
 }: {
+  idItem: string
   onComecar: () => void
   onMoverAte: () => void
   onFinalizar: () => void
@@ -176,12 +193,20 @@ export function AlcaArraste({
   return (
     <button
       type="button"
+      data-alca-ordem={idItem}
       aria-label={rotulo}
       title={rotulo}
       className={`shrink-0 cursor-grab touch-none text-slate-400 hover:text-slate-700 transition-opacity rounded p-0.5 focus-visible:outline-2 focus-visible:outline-emerald-500 ${
         ativo ? 'opacity-100 text-emerald-600' : visivel ? 'opacity-100' : 'opacity-0'
       }`}
       onPointerDown={(e) => {
+        // Em toque, o navegador captura o pointer para o alvo inicial; liberar a
+        // captura permite o pointerenter nas alças seguintes (arraste mobile).
+        try {
+          ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+        } catch {
+          /* sem captura ativa — segue */
+        }
         e.preventDefault()
         onComecar()
       }}

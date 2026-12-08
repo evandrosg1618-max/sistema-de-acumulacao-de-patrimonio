@@ -55,6 +55,7 @@ import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
 import { CentralAjustesModal } from '@/components/CentralAjustesModal'
 import { renderIconePorId, SeletorVisualIconeCor } from '@/components/SeletorVisualIconeCor'
+import { useOrdenacaoMenu, AlcaArraste } from '@/hooks/useOrdenacaoMenu'
 
 const TIPOS_CONTA: { label: string; value: TipoConta; desc: string; icon: any }[] = [
   {
@@ -513,6 +514,25 @@ export default function ContasPage() {
   const contasAtivas = contas.filter((c: any) => c.ativa !== false)
   const carteirasAtivas = carteiras.filter((m: any) => m.ativo !== false)
 
+  // Build D2 — ordenação manual (arraste pelo sanduíche, salvamento automático
+  // ao soltar). Escopo: workspace_id real (não o id do membership).
+  const ordenacaoContas = useOrdenacaoMenu<Conta>({
+    tabela: 'contas',
+    workspaceId: wsId,
+    lista: contas,
+    onPersistido: async () => {
+      await carregarContas()
+    },
+  })
+  const ordenacaoCarteiras = useOrdenacaoMenu<any>({
+    tabela: 'meios_pagamento',
+    workspaceId: wsId,
+    lista: carteiras,
+    onPersistido: async () => {
+      await carregarCarteiras()
+    },
+  })
+
   // C2-parte 2 — REGRA MESTRA: arquivar NUNCA altera nenhum número. O Saldo
   // Total soma TODAS as contas carregadas (inclusive arquivadas); os contadores
   // do card (Correntes/Reservas/Investimentos) seguem a mesma regra.
@@ -607,7 +627,8 @@ export default function ContasPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {carteiras.map((carteira) => {
+              {ordenacaoCarteiras.listaExibida.map((carteira, indiceCarteira) => {
+                const alca = ordenacaoCarteiras
                 const saldo = carteira.saldo_atual || 0
                 const isNegativo = saldo < 0
                 const arquivada = carteira.ativo === false
@@ -619,6 +640,20 @@ export default function ContasPage() {
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
+                      <AlcaArraste
+                        idItem={carteira.id}
+                        onComecar={() => alca.comecarArraste(carteira.id)}
+                        onMoverAte={() =>
+                          alca.moverAte(
+                            carteira.id,
+                            ordenacaoCarteiras.listaExibida[indiceCarteira - 1]?.id || carteira.id,
+                          )
+                        }
+                        onFinalizar={alca.finalizarArraste}
+                        rotulo={`Reordenar carteira ${carteira.nome}`}
+                        visivel={!arquivada}
+                        ativo={ordenacaoCarteiras.arrastandoId === carteira.id}
+                      />
                       {/* Padrão da B2 — fallback wallet/verde p/ carteiras antigas */}
                       <div
                         className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs"
@@ -750,7 +785,8 @@ export default function ContasPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {contas.map((conta) => {
+              {ordenacaoContas.listaExibida.map((conta, indiceConta) => {
+                const alca = ordenacaoContas
                 const tipoObj = TIPOS_CONTA.find((t) => t.value === conta.tipo)
                 const IconComponent = tipoObj?.icon || Wallet
                 const isNegativo = (conta.saldo_atual || 0) < 0
@@ -764,6 +800,20 @@ export default function ContasPage() {
                     }`}
                   >
                     <div className="flex items-center gap-3">
+                      <AlcaArraste
+                        idItem={conta.id}
+                        onComecar={() => alca.comecarArraste(conta.id)}
+                        onMoverAte={() =>
+                          alca.moverAte(
+                            conta.id,
+                            ordenacaoContas.listaExibida[indiceConta - 1]?.id || conta.id,
+                          )
+                        }
+                        onFinalizar={alca.finalizarArraste}
+                        rotulo={`Reordenar conta ${conta.nome}`}
+                        visivel={!arquivada}
+                        ativo={ordenacaoContas.arrastandoId === conta.id}
+                      />
                       <div
                         className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold shrink-0 shadow-xs"
                         style={{ backgroundColor: conta.cor || '#10B981' }}

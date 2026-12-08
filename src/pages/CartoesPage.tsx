@@ -82,6 +82,7 @@ import { deslocarCompetencia } from '@/lib/historicoFaturas'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { somarTotaisFaturas } from '@/lib/totaisFaturasCompetencia'
+import { useOrdenacaoMenu, AlcaArraste } from '@/hooks/useOrdenacaoMenu'
 
 // P3/P2: filtro de classe (estrutura real, nunca texto da descrição) + ordem pela data ORIGINAL.
 // Aplicados sobre a coleção já unificada e pré-ordenada pelo service (padrão Data ↓).
@@ -1131,6 +1132,25 @@ export default function CartoesPage() {
     carregarCartoes()
   }, [wsId, competenciaFiltro])
 
+  // Build D2 — ordenação manual dos cartões (arraste pelo sanduíche, salvamento
+  // automático ao soltar). Escopo: workspace_id real (não o id do membership).
+  const ordenacaoCartoes = useOrdenacaoMenu<Cartao>({
+    tabela: 'cartoes',
+    workspaceId: wsId,
+    lista: cartoes,
+    onPersistido: async () => {
+      // Recarrega silenciosamente para refletir a ordem persistida (sem loading)
+      if (!wsId) return
+      try {
+        const data = await cartaoService.list(wsId, true)
+        setCartoes(data)
+      } catch (err: any) {
+        console.warn('Falha ao recarregar cartões após reordenação:', err?.message)
+      }
+    },
+  })
+  const listaCartoesExibida = ordenacaoCartoes.listaExibida
+
   const abrirNovo = () => {
     setEditingCartao(null)
     setNome('')
@@ -1636,7 +1656,8 @@ export default function CartoesPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {cartoes.map((cartao) => {
+              {listaCartoesExibida.map((cartao, indiceCartao) => {
+                const alca = ordenacaoCartoes
                 const fatura = cartao.fatura_atual || 0
                 const resumo = resumosFatura[cartao.id]
                 const totalComp = cartao.total_comprometido || fatura
@@ -1688,6 +1709,20 @@ export default function CartoesPage() {
                       }`}
                     >
                       <div className="flex items-center gap-3">
+                        <AlcaArraste
+                          idItem={cartao.id}
+                          onComecar={() => alca.comecarArraste(cartao.id)}
+                          onMoverAte={() =>
+                            alca.moverAte(
+                              cartao.id,
+                              listaCartoesExibida[indiceCartao - 1]?.id || cartao.id,
+                            )
+                          }
+                          onFinalizar={alca.finalizarArraste}
+                          rotulo={`Reordenar cartão ${cartao.nome}`}
+                          visivel={!arquivado}
+                          ativo={ordenacaoCartoes.arrastandoId === cartao.id}
+                        />
                         <div
                           className="w-11 h-8 rounded-md flex items-center justify-center text-white font-bold shrink-0 shadow-xs"
                           style={{ backgroundColor: cartao.cor || '#4F46E5' }}
