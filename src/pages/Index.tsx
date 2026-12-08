@@ -993,18 +993,18 @@ export default function Index() {
     setContasVisiveis(marcar ? new Set(contas.map((c) => c.id)) : new Set())
   }
 
-  // Build C 1.2 — a visualização exibe SOMENTE as contas marcadas
-  // (null = todas marcadas = estado de abertura).
-  const contasFiltradas = contasVisiveis
-    ? contasOrdenadas.filter((c) => contasVisiveis.has(c.id))
-    : contasOrdenadas
-
   // Build D2 — os cards da Página Inicial (Minhas Contas, Carteira & Dinheiro em
   // Espécie e Meus Cartões) respeitam a MESMA ordem manual persistida nos menus
   // (ordem ASC, nulls por último, empate por nome). Sem arraste aqui.
   const contasOrdenadas = ordenarPorOrdem(contas)
   const carteirasOrdenadas = ordenarPorOrdem(carteirasDinheiro as any[])
   const cartoesOrdenados = ordenarPorOrdem(cartoes as any[])
+
+  // Build C 1.2 — a visualização exibe SOMENTE as contas marcadas
+  // (null = todas marcadas = estado de abertura).
+  const contasFiltradas = contasVisiveis
+    ? contasOrdenadas.filter((c) => contasVisiveis.has(c.id))
+    : contasOrdenadas
 
   const handleSalvarLancamentoVisaoGeral = async (dados: any, criarOutro = false) => {
     if (!wsId) return
