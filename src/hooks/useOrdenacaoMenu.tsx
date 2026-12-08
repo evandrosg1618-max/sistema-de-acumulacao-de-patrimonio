@@ -91,7 +91,11 @@ type UseOrdenacaoMenuParams<T> = {
   tabela: 'contas' | 'cartoes' | 'meios_pagamento'
   workspaceId?: string
   lista: T[]
-  /** Após salvar com sucesso (ex.: recarregar a lista do service). */
+  /**
+   * D2-parte 4b — obsoleto para recarregar: ao soltar, a ordem LOCAL já é a
+   * exibida (nada recarrega, a tela fica estática). Mantido por compatibilidade;
+   * nenhum chamador deve mais usá-lo para refetch.
+   */
   onPersistido?: (idsEmOrdem: string[]) => void | Promise<void>
 }
 
@@ -231,7 +235,7 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     [armarArraste, limparTimerSegurar],
   )
 
-  const finalizarArraste = useCallback(async () => {
+  const finalizarArraste = useCallback(() => {
     limparTimerSegurar()
     const armado = armadoRef.current
     const idsAntes = idsAntesRef.current
@@ -244,25 +248,27 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     if (!armado) return
     const idsDepois = ordemLocalRef.current.map((i) => i.id).join('|')
     if (!workspaceId || idsDepois === idsAntes) return // nada mudou: sem escrita/recarga
-    setSalvandoOrdem(true)
-    try {
-      await persistirOrdem(
-        tabela,
-        workspaceId,
-        ordemLocalRef.current.map((i) => i.id),
-      )
-      await onPersistido?.(ordemLocalRef.current.map((i) => i.id))
-    } catch (err: any) {
-      console.error('Falha ao salvar a nova ordem:', err?.message)
-      // D2-parte 4a: falha de persistência NUNCA é silenciosa para o usuário.
-      toast.error('Não foi possível salvar a nova ordem. Tente novamente.')
-      setOrdemLocal(ordenarPorOrdem(lista))
-    } finally {
-      setSalvandoOrdem(false)
-    }
+    // D2-parte 4b — estilo Organizze: soltar NÃO recarrega nada. A ordem local
+    // reordenada já é a fonte visual; a escrita acontece em background ("fire and
+    // forget") e só produz efeito visível em caso de ERRO (toast + rollback
+    // visual para a ordem carregada do banco). Em sucesso: tela estática.
+    const idsParaSalvar = ordemLocalRef.current.map((i) => i.id)
+    persistirOrdem(tabela, workspaceId, idsParaSalvar)
+      .then(async () => {
+        await onPersistido?.(idsParaSalvar)
+      })
+      .catch((err: any) => {
+        console.error('Falha ao salvar a nova ordem:', err?.message)
+        // D2-parte 4a: falha de persistência NUNCA é silenciosa para o usuário.
+        toast.error('Não foi possível salvar a nova ordem. Tente novamente.')
+        // Rollback visual para a última lista vinda do banco (ordem persistida).
+        setOrdemLocal(ordenarPorOrdem(lista))
+      })
+      .finally(() => setSalvandoOrdem(false))
     // Evita recriar os listeners de janela a cada mudança de lista/props.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limparTimerSegurar, tabela, workspaceId, onPersistido, lista])
+  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   // Um único listener de window cobre o movimento do ponteiro: arma o arraste
   // (mouse: após o limiar; toque: já armado pelo "segurar") e, com o arraste

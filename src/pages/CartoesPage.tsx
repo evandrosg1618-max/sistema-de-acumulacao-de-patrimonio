@@ -85,6 +85,7 @@ import { somarTotaisFaturas } from '@/lib/totaisFaturasCompetencia'
 import { useOrdenacaoMenu, AlcaArraste } from '@/hooks/useOrdenacaoMenu'
 // D2-parte 3 — arraste pelo CARD INTEIRO da linha (propsLinhaArraste + data-ordem-id);
 // AlcaArraste segue apenas como INDICADOR visual do arraste.
+import { useScrollRestauracaoMenu } from '@/hooks/useScrollRestauracaoMenu'
 
 // P3/P2: filtro de classe (estrutura real, nunca texto da descrição) + ordem pela data ORIGINAL.
 // Aplicados sobre a coleção já unificada e pré-ordenada pelo service (padrão Data ↓).
@@ -1140,18 +1141,13 @@ export default function CartoesPage() {
     tabela: 'cartoes',
     workspaceId: wsId,
     lista: cartoes,
-    onPersistido: async () => {
-      // Recarrega silenciosamente para refletir a ordem persistida (sem loading)
-      if (!wsId) return
-      try {
-        const data = await cartaoService.list(wsId, true)
-        setCartoes(data)
-      } catch (err: any) {
-        console.warn('Falha ao recarregar cartões após reordenação:', err?.message)
-      }
-    },
+    // D2-parte 4b — sem recarga ao soltar: a ordem local já é a exibida.
   })
   const listaCartoesExibida = ordenacaoCartoes.listaExibida
+
+  // D2-parte 4b — rolagem estável: restaura a posição ao recarregar (F5) depois
+  // que os cartões terminam de carregar.
+  useScrollRestauracaoMenu({ pronto: !loading })
 
   const abrirNovo = () => {
     setEditingCartao(null)

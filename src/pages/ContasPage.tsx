@@ -56,6 +56,7 @@ import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
 import { CentralAjustesModal } from '@/components/CentralAjustesModal'
 import { renderIconePorId, SeletorVisualIconeCor } from '@/components/SeletorVisualIconeCor'
 import { useOrdenacaoMenu, AlcaArraste } from '@/hooks/useOrdenacaoMenu'
+import { useScrollRestauracaoMenu } from '@/hooks/useScrollRestauracaoMenu'
 
 const TIPOS_CONTA: { label: string; value: TipoConta; desc: string; icon: any }[] = [
   {
@@ -520,18 +521,18 @@ export default function ContasPage() {
     tabela: 'contas',
     workspaceId: wsId,
     lista: contas,
-    onPersistido: async () => {
-      await carregarContas()
-    },
+    // D2-parte 4b — sem recarga ao soltar: a ordem local já é a exibida.
   })
   const ordenacaoCarteiras = useOrdenacaoMenu<any>({
     tabela: 'meios_pagamento',
     workspaceId: wsId,
     lista: carteiras,
-    onPersistido: async () => {
-      await carregarCarteiras()
-    },
+    // D2-parte 4b — sem recarga ao soltar: a ordem local já é a exibida.
   })
+
+  // D2-parte 4b — rolagem estável: restaura a posição ao recarregar (F5) depois
+  // que as listas (contas + carteiras) terminam de carregar.
+  useScrollRestauracaoMenu({ pronto: !loading })
 
   // C2-parte 2 — REGRA MESTRA: arquivar NUNCA altera nenhum número. O Saldo
   // Total soma TODAS as contas carregadas (inclusive arquivadas); os contadores

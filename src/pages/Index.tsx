@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import { ordenarPorOrdem } from '@/hooks/useOrdenacaoMenu'
+import { useScrollRestauracaoMenu } from '@/hooks/useScrollRestauracaoMenu'
 import { useGlobalLoading } from '@/contexts/LoadingContext'
 import {
   contaService,
@@ -308,6 +309,10 @@ export default function Index() {
   useEffect(() => {
     carregarDashboard()
   }, [wsId])
+
+  // D2-parte 4b — rolagem estável: restaura a posição ao recarregar (F5) depois
+  // que o dashboard (contas/carteiras/cartões) termina de carregar.
+  useScrollRestauracaoMenu({ pronto: !loading })
 
   const mudarCompetencia = async (deltaMeses: number) => {
     const [anoStr, mesStr] = competenciaFiltro.split('-')
