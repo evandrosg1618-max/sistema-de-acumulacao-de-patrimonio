@@ -2513,6 +2513,7 @@ export default function CartoesPage() {
         workspaceId={wsId || ''}
         userId={user?.id}
         contas={contas}
+        carteiras={carteirasDinheiro}
         onDadosAlterados={() => carregarCartoes()}
         onAbrirAjustesFatura={() => {
           // C4 — Central aberta pela fatura: "Ajuste de Fatura" abre a MESMA

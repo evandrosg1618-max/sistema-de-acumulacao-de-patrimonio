@@ -2782,11 +2782,15 @@ export default function LancamentosPage() {
           </div>
         </div>
       )}
-      {/* D2 — CENTRAL DE AJUSTES (assume o botão "Conciliar"; ModalConciliacao antigo desativado) */}
+      {/* D2 — CENTRAL DE AJUSTES (assume o botão "Conciliar"; ModalConciliacao antigo desativado)
+          D1 — recebe `carteiras` para o ajuste de CARTEIRA (meios_pagamento tipo DINHEIRO
+          com meio_pagamento_id) ficar disponível nesta tela pelo mesmo fluxo da Central
+          (grava diferença real−derivado, idempotente) — igual a Página Inicial e Minhas Contas. */}
       <CentralAjustesModal
         open={centralAjustesOpen}
         onOpenChange={setCentralAjustesOpen}
         contas={contas}
+        carteiras={carteirasDinheiro}
         contaInicialId={filtroConta !== 'todas' ? filtroConta : undefined}
         workspaceId={currentWorkspace?.workspace_id}
         userId={user?.id}
