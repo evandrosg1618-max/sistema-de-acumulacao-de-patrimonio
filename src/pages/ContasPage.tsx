@@ -642,6 +642,11 @@ export default function ContasPage() {
                       ordenacaoCarteiras.arrastandoId === carteira.id
                         ? 'bg-slate-100 shadow-md'
                         : ''
+                    } ${
+                      ordenacaoCarteiras.alvoId === carteira.id &&
+                      ordenacaoCarteiras.arrastandoId !== carteira.id
+                        ? 'ring-2 ring-emerald-400 bg-emerald-50/60'
+                        : ''
                     } ${ordenacaoCarteiras.salvandoOrdem ? 'pointer-events-none' : ''}`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -798,6 +803,11 @@ export default function ContasPage() {
                       arquivada ? 'opacity-60' : ''
                     } ${
                       ordenacaoContas.arrastandoId === conta.id ? 'bg-slate-100 shadow-md' : ''
+                    } ${
+                      ordenacaoContas.alvoId === conta.id &&
+                      ordenacaoContas.arrastandoId !== conta.id
+                        ? 'ring-2 ring-emerald-400 bg-emerald-50/60'
+                        : ''
                     } ${ordenacaoContas.salvandoOrdem ? 'pointer-events-none' : ''}`}
                   >
                     <div className="flex items-center gap-3">

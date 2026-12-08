@@ -1711,6 +1711,11 @@ export default function CartoesPage() {
                         arquivado ? 'opacity-60' : ''
                       } ${
                         ordenacaoCartoes.arrastandoId === cartao.id ? 'bg-slate-100 shadow-md' : ''
+                      } ${
+                        ordenacaoCartoes.alvoId === cartao.id &&
+                        ordenacaoCartoes.arrastandoId !== cartao.id
+                          ? 'ring-2 ring-indigo-400 bg-indigo-50/60'
+                          : ''
                       } ${ordenacaoCartoes.salvandoOrdem ? 'pointer-events-none' : ''}`}
                     >
                       <div className="flex items-center gap-3">

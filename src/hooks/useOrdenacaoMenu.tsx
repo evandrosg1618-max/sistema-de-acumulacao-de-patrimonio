@@ -94,12 +94,16 @@ const SELETOR_INTERATIVO = 'button, a, input, select, textarea, label, [role="bu
  * - Desktop (mouse): pointerdown em qualquer lugar da linha arma a tentativa; o
  *   arraste só ativa após ~6px de movimento (clique simples continua navegando).
  *   Durante o arraste, a troca de posição acontece ao pairar sobre a LINHA de
- *   destino inteira (elementFromPoint + atributo data-ordem-id na linha).
+ *   destino inteira (elementFromPoint + atributo data-ordem-id na linha), com a
+ *   linha alvo destacada (`alvoId`).
  * - Toque: "segurar e arrastar" — o arraste arma após ~280ms parado; movimento
  *   maior que ~12px antes disso é rolagem (cancela a tentativa). Depois de
- *   armado, o touchmove recebe preventDefault e a página não rola.
+ *   armado, o touchmove recebe preventDefault e a página não rola; o menu de
+ *   contexto do toque (long-press) é suprimido durante a tentativa.
  * - O clique de navegação disparado logo após um arraste é suprimido (flag
- *   "arrastou" consumida no click); o clique seguinte volta a navegar.
+ *   "arrastou" consumida no click); o clique seguinte volta a navegar. A flag é
+ *   zerada em TODO pointerdown (inclusive sobre botões internos), então nunca
+ *   engole um clique legítimo posterior.
  * A persistência (soltar → salvar) permanece por updates diretos por workspace.
  */
 export function useOrdenacaoMenu<T extends ItemComOrdem>({
@@ -110,6 +114,7 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
 }: UseOrdenacaoMenuParams<T>) {
   const [ordemLocal, setOrdemLocal] = useState<T[]>([])
   const [arrastandoId, setArrastandoId] = useState<string | null>(null)
+  const [alvoId, setAlvoId] = useState<string | null>(null)
   const [salvandoOrdem, setSalvandoOrdem] = useState(false)
   const listaAssinatura = lista.map((i) => i.id).join('|')
   const ordemLocalRef = useRef(ordemLocal)
@@ -123,12 +128,14 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   const toqueRef = useRef(false)
   const timerSegurarRef = useRef<number | null>(null)
   const cliqueSuprimidoRef = useRef(false)
+  const idsAntesRef = useRef<string | null>(null)
 
-  // A lista externa (carregada do banco) alimenta a ordem local; a ordem manual
-  // em curso (durante o arraste) não é sobrescrita.
+  // A lista externa (carregada do banco) alimenta a ordem local — já ORDENADA,
+  // para que o reposicionamento local seja a fonte da ordem exibida. A ordem
+  // manual em curso (durante o arraste) não é sobrescrita.
   useEffect(() => {
     if (!arrastandoId) {
-      setOrdemLocal(lista)
+      setOrdemLocal(ordenarPorOrdem(lista))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listaAssinatura])
@@ -140,7 +147,12 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     }
   }, [])
 
-  /** Mover o item `id` para a posição do item `idDestino` (reposiciona na lista). */
+  /**
+   * Mover o item `id` para a posição do item `idDestino`. Renumera `ordem` de
+   * TODOS os itens pela nova posição do array — sem isso a reordenação visual
+   * seria cancelada pelo sort subsequente por `ordem` (bug da 0.0.226, em que
+   * "arrastar não funcionava" em nenhum menu).
+   */
   const moverAte = useCallback((id: string, idDestino: string) => {
     setOrdemLocal((atual) => {
       const origem = atual.findIndex((i) => i.id === id)
@@ -149,7 +161,9 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
       const copia = [...atual]
       const [item] = copia.splice(origem, 1)
       copia.splice(destino, 0, item)
-      return copia
+      return copia.map((it, indice) =>
+        it.ordem === indice + 1 ? it : { ...it, ordem: indice + 1 },
+      )
     })
   }, [])
 
@@ -165,6 +179,8 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     armadoRef.current = true
     // Após um arraste, o clique sintetizado sobre a linha é suprimido uma vez.
     cliqueSuprimidoRef.current = true
+    idsAntesRef.current = ordemLocalRef.current.map((i) => i.id).join('|')
+    document.body.style.userSelect = 'none'
     setArrastandoId(idRef.current)
   }, [])
 
@@ -173,13 +189,17 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     idRef.current = null
     armadoRef.current = false
     ponteiroRef.current = null
+    document.body.style.userSelect = ''
     setArrastandoId(null)
+    setAlvoId(null)
   }, [limparTimerSegurar])
 
   const comecarTentativaArraste = useCallback(
     (id: string, ev: React.PointerEvent) => {
       if (ev.button != null && ev.button !== 0) return // só botão principal
       // Um gesto novo começa: o clique anterior (de um arraste antigo) já passou.
+      // Zerado ANTES do teste de elemento interativo, para nunca engolir o
+      // clique de um botão interno logo após um arraste.
       cliqueSuprimidoRef.current = false
       idRef.current = id
       armadoRef.current = false
@@ -201,12 +221,16 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   const finalizarArraste = useCallback(async () => {
     limparTimerSegurar()
     const armado = armadoRef.current
+    const idsAntes = idsAntesRef.current
     idRef.current = null
     armadoRef.current = false
     ponteiroRef.current = null
-    if (!armado) return
+    document.body.style.userSelect = ''
     setArrastandoId(null)
-    if (!workspaceId) return
+    setAlvoId(null)
+    if (!armado) return
+    const idsDepois = ordemLocalRef.current.map((i) => i.id).join('|')
+    if (!workspaceId || idsDepois === idsAntes) return // nada mudou: sem escrita/recarga
     setSalvandoOrdem(true)
     try {
       await persistirOrdem(
@@ -217,7 +241,7 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
       await onPersistido?.(ordemLocalRef.current.map((i) => i.id))
     } catch (err: any) {
       console.error('Falha ao salvar a nova ordem:', err?.message)
-      setOrdemLocal(lista)
+      setOrdemLocal(ordenarPorOrdem(lista))
     } finally {
       setSalvandoOrdem(false)
     }
@@ -227,7 +251,8 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
 
   // Um único listener de window cobre o movimento do ponteiro: arma o arraste
   // (mouse: após o limiar; toque: já armado pelo "segurar") e, com o arraste
-  // ativo, troca a posição ao pairar sobre a LINHA de destino inteira.
+  // ativo, troca a posição ao pairar sobre a LINHA de destino inteira,
+  // destacando-a (alvoId).
   useEffect(() => {
     const aoMoverPonteiro = (ev: PointerEvent) => {
       if (idRef.current == null || ponteiroRef.current !== ev.pointerId) return
@@ -246,7 +271,13 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
       }
       if (ev.cancelable) ev.preventDefault() // nada rola durante o arraste
       const idDestino = linhaNoPonto(ev.clientX, ev.clientY)
-      if (idDestino && idRef.current) moverAte(idRef.current, idDestino)
+      const idAtual = idRef.current
+      if (idDestino && idAtual) {
+        if (idDestino !== idAtual) moverAte(idAtual, idDestino)
+        setAlvoId((atual) => (atual === idDestino ? atual : idDestino))
+      } else {
+        setAlvoId(null)
+      }
     }
     window.addEventListener('pointermove', aoMoverPonteiro, { passive: false })
     return () => window.removeEventListener('pointermove', aoMoverPonteiro)
@@ -260,6 +291,16 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     }
     window.addEventListener('touchmove', aoMoverToque, { passive: false })
     return () => window.removeEventListener('touchmove', aoMoverToque)
+  }, [])
+
+  // Toque: long-press não abre menu de contexto durante a tentativa de arraste
+  // (o "segurar" faz parte do gesto de reordenar).
+  useEffect(() => {
+    const aoContexto = (ev: MouseEvent) => {
+      if (idRef.current != null && toqueRef.current) ev.preventDefault()
+    }
+    window.addEventListener('contextmenu', aoContexto)
+    return () => window.removeEventListener('contextmenu', aoContexto)
   }, [])
 
   // Soltar (ou cancelar) encerra a sessão: pointerup persiste; pointercancel
@@ -289,6 +330,10 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
 
   const iniciarArrasteLinha = useCallback(
     (id: string, ev: React.PointerEvent) => {
+      // Um gesto novo começa: zera a supressão de clique em TODO pointerdown da
+      // linha (inclusive sobre botões internos), para nunca engolir um clique
+      // legítimo que venha depois de um arraste.
+      cliqueSuprimidoRef.current = false
       // Botões/links/inputs DENTRO da linha conservam o clique próprio: o arraste
       // parte de qualquer outra área do card inteiro.
       const alvo = ev.target as HTMLElement | null
@@ -301,6 +346,8 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   return {
     listaExibida: ordenarPorOrdem(ordemLocal.length > 0 ? ordemLocal : lista),
     arrastandoId,
+    /** Linha de destino destacada durante o arraste (id de data-ordem-id). */
+    alvoId,
     salvandoOrdem,
     // Nomes legados (alça) mantidos por compatibilidade de chamadas existentes.
     comecarArraste: iniciarArrasteLinha,
@@ -334,11 +381,13 @@ export function AlcaArraste({
   visivel,
   ativo,
   rotulo,
+  className,
 }: {
   idItem: string
   visivel?: boolean
   ativo?: boolean
   rotulo?: string
+  className?: string
 }) {
   return (
     <span
@@ -347,7 +396,7 @@ export function AlcaArraste({
       title={rotulo}
       className={`shrink-0 text-slate-400 transition-opacity select-none ${
         ativo ? 'opacity-100 text-emerald-600' : visivel ? 'opacity-100' : 'opacity-0'
-      }`}
+      } ${className || ''}`}
     >
       <svg viewBox="0 0 20 20" className="w-4 h-4 fill-current" aria-hidden="true">
         <circle cx="7" cy="4" r="1.6" />
