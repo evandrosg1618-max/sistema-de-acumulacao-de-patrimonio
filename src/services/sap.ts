@@ -3192,6 +3192,8 @@ export const lancamentoService = {
     descricao: string
     valor: number
     meio_pagamento_tipo: 'CONTA' | 'CARTAO' | 'DINHEIRO'
+    // C1-parte 3b — carteira individual (meios_pagamento tipo DINHEIRO)
+    meio_pagamento_id?: string | null
     conta_origem_id?: string | null
     conta_destino_id?: string | null
     cartao_id?: string | null
@@ -3377,6 +3379,8 @@ export const lancamentoService = {
           descricao: dados.descricao.trim(),
           valor: valorNum,
           meio_pagamento_tipo: dados.meio_pagamento_tipo,
+          // C1-parte 3b — carteira individual (null quando não vier / dinheiro genérico)
+          meio_pagamento_id: dados.meio_pagamento_id ?? null,
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           cartao_id: dados.cartao_id || null,
@@ -3565,6 +3569,8 @@ export const lancamentoService = {
           descricao: `${dados.descricao.trim()} (1/${qtdParcelas})`,
           valor: valorParcela1,
           meio_pagamento_tipo: dados.meio_pagamento_tipo,
+          // C1-parte 3b — parcelamento em conta: repassa a carteira ao PAI
+          meio_pagamento_id: dados.meio_pagamento_id ?? null,
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           categoria_id: dados.categoria_id || null,
@@ -3629,6 +3635,8 @@ export const lancamentoService = {
           descricao: `${dados.descricao.trim()} (${p}/${qtdParcelas})`,
           valor: valorDestaParcela,
           meio_pagamento_tipo: dados.meio_pagamento_tipo,
+          // C1-parte 3b — parcelamento em conta: repassa a carteira aos FILHOS
+          meio_pagamento_id: dados.meio_pagamento_id ?? null,
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           categoria_id: dados.categoria_id || null,
@@ -3689,6 +3697,8 @@ export const lancamentoService = {
         valor: valorNum, // Valor total do lançamento original
         meio_pagamento_tipo: 'CARTAO',
         cartao_id: dados.cartao_id,
+        // C1-parte 3b — parcelamento em cartão: repassa a carteira ao PAI (se vier)
+        meio_pagamento_id: dados.meio_pagamento_id ?? null,
         categoria_id: dados.categoria_id || null,
         subcategoria_id: dados.subcategoria_id || null,
         status_pagamento: 'pendente',
@@ -3755,6 +3765,8 @@ export const lancamentoService = {
           valor: valorDestaParcela,
           meio_pagamento_tipo: 'CARTAO',
           cartao_id: dados.cartao_id,
+          // C1-parte 3b — parcelamento em cartão: repassa a carteira aos FILHOS
+          meio_pagamento_id: dados.meio_pagamento_id ?? null,
           categoria_id: dados.categoria_id || null,
           subcategoria_id: dados.subcategoria_id || null,
           status_pagamento: 'pendente',
@@ -4513,6 +4525,8 @@ export const lancamentoService = {
       descricao: string
       valor: number
       meio_pagamento_tipo: 'CONTA' | 'CARTAO' | 'DINHEIRO'
+      // C1-parte 3b — carteira individual (meios_pagamento tipo DINHEIRO)
+      meio_pagamento_id?: string | null
       conta_origem_id?: string | null
       conta_destino_id?: string | null
       cartao_id?: string | null
@@ -4691,6 +4705,8 @@ export const lancamentoService = {
       conta_origem_id?: string | null
       conta_destino_id?: string | null
       cartao_id?: string | null
+      // C1-parte 3b — carteira individual (definido inclusive como null limpa o vínculo)
+      meio_pagamento_id?: string | null
       meio_pagamento_tipo?: 'CONTA' | 'CARTAO' | 'DINHEIRO'
       quantidade_parcelas?: number
       modalidade_saida?: string | null
@@ -4787,6 +4803,18 @@ export const lancamentoService = {
 
     if (resAtomico && !resAtomico.sucesso) {
       throw new Error(resAtomico.mensagem || 'Não foi possível alterar o lançamento.')
+    }
+
+    // C1-parte 3b — a RPC editar_lancamento_atomico_rpc fica INTACTA (assinatura
+    // e migração sem alteração): o vínculo com a carteira individual persiste
+    // num update complementar, somente quando o payload trouxer o campo
+    // (definido, inclusive null p/ limpar — ex.: voltar ao dinheiro genérico).
+    if (updates.meio_pagamento_id !== undefined) {
+      const { error: errCarteira } = await db
+        .from('lancamentos')
+        .update({ meio_pagamento_id: updates.meio_pagamento_id })
+        .eq('id', id)
+      if (errCarteira) throw errCarteira
     }
 
     const updated = await this.getById(id)

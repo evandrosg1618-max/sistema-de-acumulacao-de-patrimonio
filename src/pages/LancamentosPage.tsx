@@ -7,8 +7,9 @@ import {
   cartaoService,
   categoriaService,
   fixoService,
+  meioPagamentoService,
 } from '@/services/sap'
-import { Lancamento, Conta, Cartao, Categoria, TipoLancamento } from '@/types/sap'
+import { Lancamento, Conta, Cartao, Categoria, TipoLancamento, MeioPagamento } from '@/types/sap'
 import { formatMoneyBRL, getCurrentAnoMes, formatAnoMesPT } from '@/lib/formatters'
 import {
   Plus,
@@ -80,6 +81,8 @@ export default function LancamentosPage() {
   const [contas, setContas] = useState<Conta[]>([])
   const [cartoes, setCartoes] = useState<Cartao[]>([])
   const [categorias, setCategorias] = useState<Categoria[]>([])
+  // C1-parte 3b — carteiras individuais (espécie) para o dropdown "Pago com"
+  const [carteirasDinheiro, setCarteirasDinheiro] = useState<MeioPagamento[]>([])
   const [faturasMes, setFaturasMes] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -337,16 +340,16 @@ export default function LancamentosPage() {
         rpcDataFim = `${anoMes}-${String(ultimoDia).padStart(2, '0')}`
       }
 
-      const [lancsData, contasList, cartoesList, catsList, faturasList, rpcRes] = await Promise.all(
-        [
+      const [lancsData, contasList, cartoesList, catsList, faturasList, rpcRes, dinList] =
+        await Promise.all([
           lancamentoService.list(wsId, filtrosConsulta),
           contaService.list(wsId, false),
           cartaoService.list(wsId, false),
           categoriaService.listComSubcategorias(wsId),
           faturaService.getFaturasDoMes(wsId, anoMes),
           lancamentoService.calcularCompetenciaIntegral(wsId, rpcDataInicio, rpcDataFim),
-        ],
-      )
+          meioPagamentoService.listDinheiroComSaldo(wsId, true),
+        ])
 
       setLancamentos(lancsData)
       setContas(contasList)
@@ -354,6 +357,7 @@ export default function LancamentosPage() {
       setCategorias(catsList)
       setFaturasMes(faturasList)
       setResultadoPeriodoIntegral(rpcRes)
+      setCarteirasDinheiro(dinList)
     } catch (err: any) {
       console.error('Erro ao listar lançamentos:', err)
       toast.error('Erro ao carregar lançamentos: ' + (err.message || ''))
@@ -2531,6 +2535,7 @@ export default function LancamentosPage() {
         onSave={handleSalvarLancamento}
         initialData={lancamentoEmEdicao}
         tipoPadrao={tipoModalPadrao}
+        carteiras={carteirasDinheiro}
         contas={contas}
         cartoes={cartoes}
         categorias={categorias}

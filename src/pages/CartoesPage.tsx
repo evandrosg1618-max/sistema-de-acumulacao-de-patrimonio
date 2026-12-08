@@ -9,8 +9,9 @@ import {
   lancamentoService,
   categoriaService,
   fixoService,
+  meioPagamentoService,
 } from '@/services/sap'
-import { Cartao, Fatura, Conta, Lancamento, TipoLancamento } from '@/types/sap'
+import { Cartao, Fatura, Conta, Lancamento, TipoLancamento, MeioPagamento } from '@/types/sap'
 import {
   formatMoneyBRL,
   getCurrentAnoMes,
@@ -156,6 +157,8 @@ export default function CartoesPage() {
 
   // Categorias para ModalLancamento dentro da fatura
   const [categorias, setCategorias] = useState<any[]>([])
+  // C1-parte 3b — carteiras individuais (espécie) para o dropdown "Pago com"
+  const [carteirasDinheiro, setCarteirasDinheiro] = useState<MeioPagamento[]>([])
 
   // Modal de Lançamento direto na fatura
   const [modalLancamentoOpen, setModalLancamentoOpen] = useState(false)
@@ -249,14 +252,16 @@ export default function CartoesPage() {
 
     setLoading(true)
     try {
-      const [data, contasList, catsList] = await Promise.all([
+      const [data, contasList, catsList, dinList] = await Promise.all([
         cartaoService.list(wsId, false),
         contaService.list(wsId, false),
         categoriaService.listComSubcategorias(wsId),
+        meioPagamentoService.listDinheiroComSaldo(wsId, true),
       ])
       setCartoes(data)
       setContas(contasList)
       setCategorias(catsList)
+      setCarteirasDinheiro(dinList)
 
       // Item 2 (0.0.166): carregamento SOB DEMANDA do histórico de faturas.
       // Antes: listFaturasCartao carregava TODAS as competências de cada cartão.
@@ -2391,6 +2396,7 @@ export default function CartoesPage() {
       {/* Modal de Lançamento / Edição direto na Fatura */}
       <ModalLancamento
         open={modalLancamentoOpen}
+        carteiras={carteirasDinheiro}
         onOpenChange={setModalLancamentoOpen}
         onSave={handleSalvarLancamentoFatura}
         initialData={lancamentoFaturaEmEdicao}
