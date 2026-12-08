@@ -1124,6 +1124,79 @@ export const cartaoService = {
       created_by: userId,
     })
   },
+
+  // C2 — Arquivar/Desarquivar cartão (espelho da C1 em contas): inverte SOMENTE
+  // o flag ativo. Faturas abertas, comprometimentos e lançamentos registrados
+  // permanecem intactos; o cartão some do "Pago com" (que lista só ativos).
+  async arquivar(
+    id: string,
+    workspaceId: string,
+    arquivar: boolean,
+    userId?: string,
+  ): Promise<void> {
+    const anterior = await this.getById(id)
+
+    const { error } = await db
+      .from('cartoes')
+      .update({
+        ativo: !arquivar,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .eq('workspace_id', workspaceId)
+    if (error) throw error
+
+    // O meio de pagamento CARTAO acompanha o cartão (some do "Pago com" juntos)
+    try {
+      await db
+        .from('meios_pagamento')
+        .update({ ativo: !arquivar })
+        .eq('cartao_id', id)
+        .eq('workspace_id', workspaceId)
+        .eq('tipo', 'CARTAO')
+    } catch (e) {
+      console.warn('Erro ao sincronizar meio de pagamento do cartão ao arquivar:', e)
+    }
+
+    await auditoriaService.registrar({
+      workspace_id: workspaceId,
+      entidade: 'cartoes',
+      entidade_id: id,
+      acao: 'update',
+      estado_anterior: anterior,
+      created_by: userId,
+    })
+  },
+
+  // C2 — Exclusão só SEM lançamentos: conta lançamentos vinculados ao cartão
+  // (cartao_id direto) ou ao seu meio de pagamento CARTAO (meio_pagamento_id).
+  async contarLancamentosCartao(workspaceId: string, cartaoId: string): Promise<number> {
+    const { count: countDiretos, error: errDiretos } = await db
+      .from('lancamentos')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', workspaceId)
+      .eq('cartao_id', cartaoId)
+    if (errDiretos) throw errDiretos
+
+    const { data: meios, error: errMeios } = await db
+      .from('meios_pagamento')
+      .select('id')
+      .eq('workspace_id', workspaceId)
+      .eq('cartao_id', cartaoId)
+    if (errMeios) throw errMeios
+
+    const idsMeios = (meios || []).map((m: any) => m.id)
+    if (idsMeios.length === 0) return countDiretos || 0
+
+    const { count: countViaMeio, error: errViaMeio } = await db
+      .from('lancamentos')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', workspaceId)
+      .in('meio_pagamento_id', idsMeios)
+    if (errViaMeio) throw errViaMeio
+
+    return Math.max(countDiretos || 0, countViaMeio || 0)
+  },
 }
 
 // ----------------------------------------------------

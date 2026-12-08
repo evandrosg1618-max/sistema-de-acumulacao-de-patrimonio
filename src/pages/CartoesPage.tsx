@@ -42,6 +42,8 @@ import {
   RefreshCw,
   AlertTriangle,
   Upload,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react'
 import { BrandLogoPicker, BrandLogoDisplay } from '@/components/BrandLogoPicker'
 import { obterInstituicaoPorId } from '@/components/InstituicoesFinanceiras'
@@ -252,8 +254,10 @@ export default function CartoesPage() {
 
     setLoading(true)
     try {
+      // C2 — carrega TAMBÉM os cartões arquivados (inativos): continuam na
+      // listagem em baixo contraste, com botão Desarquivar ativo.
       const [data, contasList, catsList, dinList] = await Promise.all([
-        cartaoService.list(wsId, false),
+        cartaoService.list(wsId, true),
         contaService.list(wsId, false),
         categoriaService.listComSubcategorias(wsId),
         meioPagamentoService.listDinheiroComSaldo(wsId, true),
@@ -1245,60 +1249,97 @@ export default function CartoesPage() {
     }
   }
 
+  // C2 — Arquivar/Desarquivar cartão: espelho da C1 (Contas). Só inverte o flag
+  // ativo; faturas abertas, comprometimentos e lançamentos registrados NÃO mudam.
+  const handleArquivarCartao = async (c: Cartao, arquivar: boolean = true) => {
+    if (!wsId) return
+    try {
+      await cartaoService.arquivar(c.id, wsId, arquivar, user?.id)
+      toast.success(
+        arquivar
+          ? `Cartão "${c.nome}" arquivado com sucesso. Você poderá desarquivá-lo a qualquer momento.`
+          : `Cartão "${c.nome}" desarquivado com sucesso.`,
+      )
+      await carregarCartoes()
+    } catch (err: any) {
+      toast.error('Erro ao arquivar cartão: ' + (err.message || 'tente novamente'))
+    }
+  }
+
+  // C2 — confirmação do ARQUIVAR com o texto EXATO homologado (Sim/Não).
+  const abrirArquivarCartao = (c: Cartao) => {
+    setModalConfirmacaoConfig({
+      title: 'Arquivar Cartão',
+      description:
+        'Tem certeza que deseja arquivar este cartão? Ele não poderá ser utilizado como meio de pagamento.',
+      confirmText: 'Sim',
+      cancelText: 'Não',
+      onConfirm: async () => {
+        setModalConfirmacaoExclusaoOpen(false)
+        await handleArquivarCartao(c, true)
+      },
+    })
+    setModalConfirmacaoExclusaoOpen(true)
+  }
+
+  // C2 — Excluir cartão: só SEM lançamentos. Com lançamentos → aviso EXATO e
+  // o "Sim" abre a MESMA confirmação do Arquivar.
   const handleExcluir = async (c: Cartao) => {
     if (!wsId) return
 
-    // Requisito 7.2: Checagem prévia no BANCO antes de permitir desativar
+    let temLancamentos = false
     try {
-      const checagem = await cartaoService.verificarPodeDesativar(wsId, c.id)
-      if (!checagem.pode_desativar) {
-        const msg =
-          checagem.motivos && checagem.motivos.length > 0
-            ? checagem.motivos.join('\n\n')
-            : 'Não é possível desativar este cartão pois existem pendências futuras.'
-
-        setModalConfirmacaoConfig({
-          title: 'Bloqueio de Desativação de Cartão',
-          description: `${msg}\n\nPara desativar este cartão, quite as faturas em aberto e remova ou transfira as compras parceladas e fixas recorrentes para outro meio de pagamento.`,
-          isAlertOnly: true,
-          confirmText: 'Entendi',
-          onConfirm: () => {
-            setModalConfirmacaoExclusaoOpen(false)
-          },
-        })
-        setModalConfirmacaoExclusaoOpen(true)
-        return
-      }
+      temLancamentos = (await cartaoService.contarLancamentosCartao(wsId, c.id)) > 0
     } catch (e: any) {
-      console.warn('Erro ao verificar desativação no banco:', e)
+      console.warn('Erro na checagem prévia de exclusão do cartão:', e)
+      temLancamentos = true
+    }
+
+    if (temLancamentos) {
+      setModalConfirmacaoConfig({
+        title: 'Cartão com lançamentos',
+        description:
+          'Esse cartão possui lançamentos registrados. Não pode ser excluído. Deseja arquivá-lo?',
+        confirmText: 'Sim',
+        cancelText: 'Não',
+        onConfirm: () => {
+          // "Sim" no diálogo de bloqueio abre a MESMA confirmação do Arquivar.
+          setModalConfirmacaoExclusaoOpen(false)
+          setTimeout(() => abrirArquivarCartao(c), 0)
+        },
+      })
+      setModalConfirmacaoExclusaoOpen(true)
+      return
     }
 
     setModalConfirmacaoConfig({
-      title: 'Desativar Cartão',
-      description: `Deseja realmente desativar o cartão "${c.nome}"? Ele deixará de aparecer na lista ativa.`,
-      isAlertOnly: false,
-      confirmText: 'OK',
+      title: 'Excluir Cartão',
+      description: `Deseja realmente excluir o cartão "${c.nome}"? Essa ação não pode ser desfeita.`,
+      confirmText: 'Excluir',
       cancelText: 'Cancelar',
       onConfirm: async () => {
         setModalConfirmacaoExclusaoOpen(false)
         try {
           await cartaoService.softDelete(c.id, wsId, user?.id)
-          toast.success(`Cartão "${c.nome}" desativado.`)
+          toast.success(`Cartão "${c.nome}" excluído com sucesso.`)
           await carregarCartoes()
         } catch (err: any) {
-          toast.error('Erro ao desativar cartão: ' + (err.message || 'tente novamente'))
+          toast.error('Erro ao excluir cartão: ' + (err.message || 'tente novamente'))
         }
       },
     })
     setModalConfirmacaoExclusaoOpen(true)
   }
 
-  const limiteTotal = cartoes.reduce((acc, c) => acc + (c.limite || 0), 0)
-  const faturaTotal = cartoes.reduce((acc, c) => acc + (c.fatura_atual || 0), 0)
+  // C2 — totais consideram só os cartões ATIVOS; arquivados continuam listados
+  // em baixo contraste, mas ficam fora do consolidado.
+  const cartoesAtivos = cartoes.filter((c: any) => c.ativo !== false)
+  const limiteTotal = cartoesAtivos.reduce((acc, c) => acc + (c.limite || 0), 0)
+  const faturaTotal = cartoesAtivos.reduce((acc, c) => acc + (c.fatura_atual || 0), 0)
   // Regra SAP-4 BLOCO 1: O Total Comprometido engloba todos os cartões e é um valor GLOBAL único
   // vindo diretamente do cálculo definitivo do banco de dados (obter_cartoes_consolidado_rpc),
   // idêntico independente da competência selecionada. Nunca deduzir no cliente pela competência atual.
-  const totalComprometidoGeral = cartoes.reduce((acc, c) => {
+  const totalComprometidoGeral = cartoesAtivos.reduce((acc, c) => {
     return acc + Number(c.total_comprometido || 0)
   }, 0)
 
@@ -1385,8 +1426,8 @@ export default function CartoesPage() {
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500">
-              Soma de {cartoes.length}{' '}
-              {cartoes.length === 1 ? 'cartão cadastrado' : 'cartões cadastrados'}
+              Soma de {cartoesAtivos.length}{' '}
+              {cartoesAtivos.length === 1 ? 'cartão cadastrado' : 'cartões cadastrados'}
             </p>
           </CardContent>
         </Card>
@@ -1558,7 +1599,7 @@ export default function CartoesPage() {
           <div>
             <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <CreditCard className="w-5 h-5 text-indigo-600" />
-              Cartões Ativos
+              Meus Cartões
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
               Acompanhe fechamento, vencimento e limite individual
@@ -1633,9 +1674,14 @@ export default function CartoesPage() {
                   grupo.itens.push(itemFatura)
                 }
 
+                const arquivado = (cartao as any).ativo === false
                 return (
                   <div key={cartao.id} id={`cartao-${cartao.id}`} className="transition">
-                    <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80">
+                    <div
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition ${
+                        arquivado ? 'opacity-60' : ''
+                      }`}
+                    >
                       <div className="flex items-center gap-3">
                         <div
                           className="w-11 h-8 rounded-md flex items-center justify-center text-white font-bold shrink-0 shadow-xs"
@@ -1660,6 +1706,11 @@ export default function CartoesPage() {
                             <span className="text-[10px] text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full font-medium">
                               {cartao.bandeira}
                             </span>
+                            {arquivado && (
+                              <span className="text-[10px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full font-medium">
+                                Arquivado
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
                             <span>Fecha dia {cartao.dia_fechamento}</span>
@@ -1698,40 +1749,75 @@ export default function CartoesPage() {
                           </div>
                         </div>
 
-                        <button
-                          onClick={() =>
-                            setCartaoExpandido(cartaoExpandido === cartao.id ? null : cartao.id)
-                          }
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-md border border-indigo-200 bg-indigo-50/50 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
-                        >
-                          <Receipt className="w-3.5 h-3.5 text-indigo-600" />
-                          <span>Fatura & Parcelas</span>
-                          {cartaoExpandido === cartao.id ? (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronRight className="w-3.5 h-3.5" />
+                        {/* C2 — "Cartão Arquivado" logo ABAIXO de "Fatura & Parcelas" */}
+                        <div className="flex flex-col items-end gap-0.5">
+                          <button
+                            onClick={() =>
+                              setCartaoExpandido(cartaoExpandido === cartao.id ? null : cartao.id)
+                            }
+                            className="flex items-center gap-1 px-3 py-1.5 rounded-md border border-indigo-200 bg-indigo-50/50 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                          >
+                            <Receipt className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Fatura & Parcelas</span>
+                            {cartaoExpandido === cartao.id ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          {arquivado && (
+                            <span className="text-[11px] text-amber-700 font-medium">
+                              Cartão Arquivado
+                            </span>
                           )}
-                        </button>
+                        </div>
 
                         <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => abrirEdicao(cartao)}
-                            title="Editar cartão"
-                            className="h-8 w-8 text-slate-500 hover:text-slate-900"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleExcluir(cartao)}
-                            title="Desativar cartão"
-                            className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
+                          {arquivado ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleArquivarCartao(cartao, false)}
+                              title="Desarquivar cartão"
+                              aria-label={`Desarquivar cartão ${cartao.nome}`}
+                              className="h-8 w-8 text-emerald-600 hover:text-emerald-700"
+                            >
+                              <ArchiveRestore className="w-3.5 h-3.5" />
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => abrirEdicao(cartao)}
+                                title="Editar cartão"
+                                aria-label={`Editar cartão ${cartao.nome}`}
+                                className="h-8 w-8 text-slate-500 hover:text-slate-900"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => abrirArquivarCartao(cartao)}
+                                title="Arquivar cartão"
+                                aria-label={`Arquivar cartão ${cartao.nome}`}
+                                className="h-8 w-8 text-slate-400 hover:text-amber-600"
+                              >
+                                <Archive className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleExcluir(cartao)}
+                                title="Excluir cartão"
+                                aria-label={`Excluir cartão ${cartao.nome}`}
+                                className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
