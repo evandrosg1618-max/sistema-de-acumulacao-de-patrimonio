@@ -15,7 +15,11 @@ import {
   Sparkles,
   Layers,
   Check,
-  Building,
+  Eye,
+  EyeOff,
+  Archive,
+  ArchiveRestore,
+  Banknote,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -42,7 +46,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { BrandLogoPicker, BrandLogoDisplay } from '@/components/BrandLogoPicker'
 import { obterInstituicaoPorId } from '@/components/InstituicoesFinanceiras'
-import { AlertTriangle, Archive } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -56,7 +60,7 @@ import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
 import { CentralAjustesModal } from '@/components/CentralAjustesModal'
 import { meioPagamentoService } from '@/services/sap'
 import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
-import { Banknote, Scale } from 'lucide-react'
+import { Scale } from 'lucide-react'
 
 const TIPOS_CONTA: { label: string; value: TipoConta; desc: string; icon: any }[] = [
   {
@@ -109,7 +113,13 @@ const PALETA_CORES = [
   '#64748B', // Slate
 ]
 
-export default function ContasPage() {
+export interface ContasPageProps {
+  // C1 — lápis da CARTEIRA: abre a edição da carteira (modal que vive na
+  // Página Inicial) — edição/ajuste/conciliação da carteira ficam em Minhas Contas.
+  aoEditarCarteira?: (carteira: any) => void
+}
+
+export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
   const { currentWorkspace, user } = useAuth()
   const [contas, setContas] = useState<Conta[]>([])
   const [loading, setLoading] = useState(true)
@@ -143,6 +153,45 @@ export default function ContasPage() {
   const abrirAjusteCarteira = (m: any) => {
     setCarteiraParaAjuste(m)
     setAjusteCarteiraOpen(true)
+  }
+
+  // C1 — cadastro de carteira/Dinheiro em Espécie nesta tela: abre o MESMO
+  // modal (SeletorVisualIconeCor + cores SAP) usado pela tela antiga de Meios
+  // de Pagamento, no modo criação. Arquivar/Desarquivar/Excluir usam o
+  // meioPagamentoService (mesmo soft delete das contas).
+  const [modalCarteiraOpen, setModalCarteiraOpen] = useState(false)
+  const [editCarteira, setEditCarteira] = useState<any>(null)
+  const [nomeCarteira, setNomeCarteira] = useState('')
+  const [iconeCarteira, setIconeCarteira] = useState('wallet')
+  const [corCarteira, setCorCarteira] = useState('#10B981')
+  const [valorInicialCarteira, setValorInicialCarteira] = useState('0,00')
+  const [savingCarteira, setSavingCarteira] = useState(false)
+
+  const abrirNovaCarteira = () => {
+    setEditCarteira(null)
+    setNomeCarteira('')
+    setIconeCarteira('wallet')
+    setCorCarteira('#10B981')
+    setValorInicialCarteira('0,00')
+    setModalCarteiraOpen(true)
+  }
+
+  const abrirEdicaoCarteira = (m: any) => {
+    setEditCarteira(m)
+    setNomeCarteira(m.nome || '')
+    setIconeCarteira(m.icone || 'wallet')
+    setCorCarteira(m.cor || '#10B981')
+    setValorInicialCarteira(
+      m.valor_inicial !== undefined && m.valor_inicial !== null
+        ? String(m.valor_inicial).replace('.', ',')
+        : '0,00',
+    )
+    setModalCarteiraOpen(true)
+  }
+
+  const confirmarSaldoInicialCarteira = () => {
+    if (!wsId || !carteiraParaExcluir) return
+    handleSalvarCarteira(true)
   }
 
   // Parte A (0.0.161) — teclado virtual no modal de conta (formulário)
@@ -334,27 +383,79 @@ export default function ContasPage() {
     }
   }
 
+  // C1 — salvar carteira (criar/editar). A validação de exclusão/arquivamento
+  // usa o MESMO padrão do fluxo de contas (verificarPodeExcluir).
+  const handleSalvarCarteira = async (forcarSaldoInicial = false) => {
+    if (!wsId) return
+    const formNome = nomeCarteira.trim()
+    if (!formNome) {
+      toast.error('Informe o nome da carteira')
+      return
+    }
+    const saldoNumerico = valorDeTextoMonetarioBR(valorInicialCarteira) || 0
+
+    setSavingCarteira(true)
+    try {
+      if (editCarteira) {
+        await meioPagamentoService.update(editCarteira.id, wsId, {
+          nome: formNome,
+          icone: iconeCarteira,
+          cor: corCarteira,
+        })
+        toast.success(`Carteira "${formNome}" atualizada com sucesso!`)
+      } else {
+        if (saldoNumerico !== 0 && !forcarSaldoInicial) {
+          setAvisoSaldoInicialCarteira({
+            titulo: 'Carteira com saldo inicial',
+            descricao: `Essa carteira possui o saldo de ${formatMoneyBRL(saldoNumerico)}, tem certeza que deseja salvá-la?`,
+          })
+          setSavingCarteira(false)
+          return
+        }
+        await meioPagamentoService.create({
+          workspace_id: wsId,
+          nome: formNome,
+          tipo: 'DINHEIRO',
+          valor_inicial: saldoNumerico,
+          icone: iconeCarteira,
+          cor: corCarteira,
+        } as any)
+        toast.success(`Carteira "${formNome}" cadastrada com sucesso!`)
+      }
+      setAvisoSaldoInicialCarteira(null)
+      setModalCarteiraOpen(false)
+      setEditCarteira(null)
+      await carregarCarteiras()
+      ecatch - placeholder
+    } finally {
+      setSavingCarteira(false)
+    }
+  }
+
+  const handleArquivarCarteira = async (m: any, novoEstado: boolean) => {
+    if (!wsId) return
+    try {
+      await meioPagamentoService.arquivar(m.id, wsId, novoEstado, user?.id)
+      toast.success(
+        novoEstado
+          ? `Carteira "${m.nome}" arquivada com sucesso. Você poderá desarquivá-la a qualquer momento.`
+          : `Carteira "${m.nome}" desarquivada com sucesso.`,
+      )
+      await carregarCarteiras()
+    } catch (err: any) {
+      toast.error('Erro ao arquivar carteira: ' + (err.message || 'tente novamente'))
+    }
+  }
+
   const totalSaldoGeral = contas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
-            Minhas Contas
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Button
-            onClick={abrirNovo}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            Nova Conta
-          </Button>
-        </div>
+      <div className="border-b border-slate-200 pb-4">
+        <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
+          Minhas Contas/Carteira
+        </h1>
       </div>
 
       {/* Card Resumo do Saldo Consolidado */}

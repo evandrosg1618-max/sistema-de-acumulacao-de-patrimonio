@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -67,126 +67,145 @@ const PublicRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>
 }
 
-const AppRoutes = () => (
-  <Routes>
-    {/* Public Auth Routes */}
-    <Route
-      path="/entrar"
-      element={
-        <PublicRoute>
-          <Login />
-        </PublicRoute>
-      }
-    />
-    <Route
-      path="/criar-conta"
-      element={
-        <PublicRoute>
-          <Signup />
-        </PublicRoute>
-      }
-    />
-    <Route
-      path="/signup"
-      element={
-        <PublicRoute>
-          <Signup />
-        </PublicRoute>
-      }
-    />
-    <Route
-      path="/recuperar-senha"
-      element={
-        <PublicRoute>
-          <ForgotPassword />
-        </PublicRoute>
-      }
-    />
-    {/* Rota pública de redefinição de senha — destino do link do e-mail de recuperação.
+const AppRoutes = () => {
+  // C1 — a edição/ajuste/conciliação da carteira acontece DENTRO de Minhas
+  // Contas/Carteira; o lápis da carteira navega de volta à Página Inicial,
+  // que abre o modal de edição (via evento arkad:editar-carteira).
+  const navigate = useNavigate()
+  return (
+    <Routes>
+      {/* Public Auth Routes */}
+      <Route
+        path="/entrar"
+        element={
+          <PublicRoute>
+            <Login />
+          </PublicRoute>
+        }
+      />
+      <Route
+        path="/criar-conta"
+        element={
+          <PublicRoute>
+            <Signup />
+          </PublicRoute>
+        }
+      />
+      <Route
+        path="/signup"
+        element={
+          <PublicRoute>
+            <Signup />
+          </PublicRoute>
+        }
+      />
+      <Route
+        path="/recuperar-senha"
+        element={
+          <PublicRoute>
+            <ForgotPassword />
+          </PublicRoute>
+        }
+      />
+      {/* Rota pública de redefinição de senha — destino do link do e-mail de recuperação.
         Fora da guarda de autenticação: durante o recovery o usuário tem sessão temporária,
         e PublicRoute redirecionaria para "/" antes de a nova senha ser definida. */}
-    <Route path="/redefinir-senha" element={<RedefinirSenha />} />
-    {/* Rota Pública de Convite */}
-    <Route path="/convite/:token" element={<ConvitePage />} />
+      <Route path="/redefinir-senha" element={<RedefinirSenha />} />
+      {/* Rota Pública de Convite */}
+      <Route path="/convite/:token" element={<ConvitePage />} />
 
-    {/* Protected Application Routes wrapped in Layout */}
-    <Route
-      element={
-        <ProtectedRoute>
-          <Layout />
-        </ProtectedRoute>
-      }
-    >
-      <Route path="/" element={<Index />} />
-      <Route path="/configuracoes" element={<Settings />} />
-      <Route path="/auditoria" element={<Auditoria />} />
-      <Route path="/usuarios" element={<Usuarios />} />
+      {/* Protected Application Routes wrapped in Layout */}
+      <Route
+        element={
+          <ProtectedRoute>
+            <Layout />
+          </ProtectedRoute>
+        }
+      >
+        <Route path="/" element={<Index />} />
+        <Route path="/configuracoes" element={<Settings />} />
+        <Route path="/auditoria" element={<Auditoria />} />
+        <Route path="/usuarios" element={<Usuarios />} />
 
-      {/* Build 1: Cadastros Essenciais Reais (CRUDs completos conectados ao Supabase) */}
-      <Route path="/contas" element={<ContasPage />} />
-      <Route path="/cartoes" element={<CartoesPage />} />
-      <Route
-        path="/importar-fatura"
-        element={
-          <ImportarFaturaErrorBoundary>
-            <ImportarFaturaPage />
-          </ImportarFaturaErrorBoundary>
-        }
-      />
-      <Route
-        path="/capturar-nfce"
-        element={
-          <CapturaNfceErrorBoundary>
-            <CapturarNfcePage />
-          </CapturaNfceErrorBoundary>
-        }
-      />
-      <Route path="/meios-pagamento" element={<MeiosPagamentoPage />} />
-      <Route path="/categorias" element={<CategoriasPage />} />
-      <Route path="/orcamento" element={<OrcamentosPage />} />
+        {/* Build 1: Cadastros Essenciais Reais (CRUDs completos conectados ao Supabase) */}
+        {/* Build C1 — a edição/ajuste/conciliação da carteira acontece DENTRO de
+          Minhas Contas/Carteira: o modal da carteira vive no Index (Página Inicial)
+          e é acionado via prop ao voltar da rota. */}
+        <Route
+          path="/contas"
+          element={
+            <ContasPage
+              aoEditarCarteira={(carteira) => {
+                window.dispatchEvent(new CustomEvent('arkad:editar-carteira', { detail: carteira }))
+                navigate('/')
+              }}
+            />
+          }
+        />
+        <Route path="/cartoes" element={<CartoesPage />} />
+        <Route
+          path="/importar-fatura"
+          element={
+            <ImportarFaturaErrorBoundary>
+              <ImportarFaturaPage />
+            </ImportarFaturaErrorBoundary>
+          }
+        />
+        <Route
+          path="/capturar-nfce"
+          element={
+            <CapturaNfceErrorBoundary>
+              <CapturarNfcePage />
+            </CapturaNfceErrorBoundary>
+          }
+        />
+        <Route path="/meios-pagamento" element={<MeiosPagamentoPage />} />
+        <Route path="/categorias" element={<CategoriasPage />} />
+        <Route path="/orcamento" element={<OrcamentosPage />} />
 
-      {/* Build 2: Lançamentos Financeiros Reais */}
-      <Route path="/lancamentos" element={<LancamentosPage />} />
-      {/* Calculadora Pix × Cartão */}
-      <Route path="/calculadora" element={<CalculadoraDecisaoPage />} />
-      <Route
-        path="/relatorios"
-        element={
-          <PlaceholderPage
-            title="Relatórios & Gráficos Gerenciais"
-            description="Distribuição por categorias, fluxo de caixa, evolução de patrimônio e comparativos."
-            buildNumber={7}
-            buildName="Relatórios & Metas"
-            deliverables={[
-              'Comprometimento geral da renda familiar',
-              'Acumulação de Patrimônio e Liberdade Financeira',
-              'Relatórios detalhados com gráficos por período e centro de custo',
-            ]}
-          />
-        }
-      />
-      <Route
-        path="/fixos"
-        element={
-          <PlaceholderPage
-            title="Lançamentos Fixos & Recorrentes"
-            description="Séries recorrentes materializadas mês a mês sem antecipar faturas futuras de cartão."
-            buildNumber={5}
-            buildName="Fixos & Projeções"
-            deliverables={[
-              'Séries fixas com prazo determinado ou indeterminado',
-              'Materialização idempotente por competência',
-              'Escopos de alteração: Apenas este, Este e próximos, Todos',
-            ]}
-          />
-        }
-      />
-    </Route>
+        {/* Build 2: Lançamentos Financeiros Reais */}
+        <Route path="/lancamentos" element={<LancamentosPage />} />
+        {/* Calculadora Pix × Cartão */}
+        <Route path="/calculadora" element={<CalculadoraDecisaoPage />} />
+        <Route
+          path="/relatorios"
+          element={
+            <PlaceholderPage
+              title="Relatórios & Gráficos Gerenciais"
+              description="Distribuição por categorias, fluxo de caixa, evolução de patrimônio e comparativos."
+              buildNumber={7}
+              buildName="Relatórios & Metas"
+              deliverables={[
+                'Comprometimento geral da renda familiar',
+                'Acumulação de Patrimônio e Liberdade Financeira',
+                'Relatórios detalhados com gráficos por período e centro de custo',
+              ]}
+            />
+          }
+        />
+        <Route
+          path="/fixos"
+          element={
+            <PlaceholderPage
+              title="Lançamentos Fixos & Recorrentes"
+              description="Séries recorrentes materializadas mês a mês sem antecipar faturas futuras de cartão."
+              buildNumber={5}
+              buildName="Fixos & Projeções"
+              deliverables={[
+                'Séries fixas com prazo determinado ou indeterminado',
+                'Materialização idempotente por competência',
+                'Escopos de alteração: Apenas este, Este e próximos, Todos',
+              ]}
+            />
+          }
+        />
+      </Route>
 
-    {/* Fallback 404 */}
-    <Route path="*" element={<NotFound />} />
-  </Routes>
-)
+      {/* Fallback 404 */}
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  )
+}
 
 const App = () => (
   <BrowserRouter>

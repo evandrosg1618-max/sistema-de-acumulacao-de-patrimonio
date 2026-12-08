@@ -823,6 +823,20 @@ export default function Index() {
     }
   }
 
+  // C1 — abrir o modal da carteira em modo EDIÇÃO a partir de Minhas Contas
+  const abrirEdicaoCarteiraPelaContasPage = (m: MeioPagamento) => {
+    setCarteiraEmEdicao(m)
+    setNomeCarteira(m.nome)
+    setSaldoInicialTexto(
+      m.valor_inicial !== undefined && m.valor_inicial !== null
+        ? formatarValorComVirgula(m.valor_inicial)
+        : '',
+    )
+    setIconeCarteira(m.icone || ICONE_PADRAO_CARTEIRA)
+    setCorCarteira(m.cor || COR_PADRAO_CARTEIRA)
+    setModalDinheiroOpen(true)
+  }
+
   // Build 2 (recorrentes): confirmação do ModalEscolhaEscopoSerie — mesmo roteamento
   // de LancamentosPage.handleConfirmarEscopo.
   const handleConfirmarEscopo = async (escopo: EscopoSerie) => {
@@ -1193,20 +1207,6 @@ export default function Index() {
             <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-emerald-600" />
-                {/* Build C 1.3 — olho movido do card 'Carteira & Dinheiro em Espécie'
-                   para AQUI: À FRENTE do filtro, controlando contas + carteiras. */}
-                <button
-                  onClick={() => setOcultarContas(!ocultarContas)}
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
-                  aria-label={
-                    ocultarContas
-                      ? 'Exibir valores das contas e carteiras'
-                      : 'Ocultar valores das contas e carteiras'
-                  }
-                  title={ocultarContas ? 'Exibir valores' : 'Ocultar valores'}
-                >
-                  {ocultarContas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
                 <Popover open={popoverContasFiltroOpen} onOpenChange={setPopoverContasFiltroOpen}>
                   <PopoverTrigger asChild>
                     <button
@@ -1262,13 +1262,30 @@ export default function Index() {
                   </PopoverContent>
                 </Popover>
               </div>
-              <Link
-                to="/contas"
-                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
-              >
-                <span>Gerenciar</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
+              {/* C1 item 1 — olho À DIREITA do título "Minhas contas" (movido de
+                  antes do filtro): estado único de privacidade compartilhado com
+                  o card "Carteira & Dinheiro em Espécie" (ocultar num = ocultar nos dois). */}
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/contas"
+                  className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
+                >
+                  <span>Gerenciar</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+                <button
+                  onClick={() => setOcultarContas(!ocultarContas)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                  aria-label={
+                    ocultarContas
+                      ? 'Exibir valores das contas e carteiras'
+                      : 'Ocultar valores das contas e carteiras'
+                  }
+                  title={ocultarContas ? 'Exibir valores' : 'Ocultar valores'}
+                >
+                  {ocultarContas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <div className="divide-y divide-slate-100">
@@ -1334,19 +1351,14 @@ export default function Index() {
             <div className="p-4 px-5 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Banknote className="w-4 h-4 text-emerald-600" />
-                <h2 className="text-sm font-bold text-slate-800">Carteira & Dinheiro em Espécie</h2>
+                <h2 className="text-sm font-bold text-slate-800">
+                  Carteira &amp; Dinheiro em Espécie
+                </h2>
               </div>
+              {/* C1 itens 2–4 — mesmo olho do card "Minhas contas" (estado único de
+                  privacidade), SEM "+ adicionar" (cadastro pela Minhas Contas/Carteira)
+                  e SEM edição/conciliação aqui (passam a ser feitas em Minhas Contas). */}
               <div className="flex items-center gap-2">
-                <button
-                  onClick={abrirNovaCarteira}
-                  className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1"
-                  title="Adicionar Carteira / Dinheiro em Espécie"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Adicionar</span>
-                </button>
-                <span className="text-slate-300">•</span>
-                {/* B3 — Gerenciar leva a MINHAS CONTAS (não mais Meios de Pagamento) */}
                 <Link
                   to="/contas"
                   className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1"
@@ -1354,6 +1366,18 @@ export default function Index() {
                   <span>Gerenciar</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </Link>
+                <button
+                  onClick={() => setOcultarContas(!ocultarContas)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition"
+                  aria-label={
+                    ocultarContas
+                      ? 'Exibir valores das contas e carteiras'
+                      : 'Ocultar valores das contas e carteiras'
+                  }
+                  title={ocultarContas ? 'Exibir valores' : 'Ocultar valores'}
+                >
+                  {ocultarContas ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
@@ -1363,15 +1387,15 @@ export default function Index() {
                   <p className="text-xs text-slate-400">
                     Nenhuma carteira física ou dinheiro em espécie cadastrado.
                   </p>
-                  <Button
-                    onClick={abrirNovaCarteira}
-                    variant="outline"
-                    size="sm"
-                    className="text-xs text-emerald-700 border-emerald-200 bg-emerald-50 hover:bg-emerald-100"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Adicionar Carteira
-                  </Button>
+                  <Link to="/contas">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-xs text-emerald-700 border-emerald-200 bg-emerald-50 hover:bg-emerald-100"
+                    >
+                      Cadastrar em Minhas Contas/Carteira
+                    </Button>
+                  </Link>
                 </div>
               ) : (
                 carteirasDinheiro.map((carteira) => {
@@ -1391,25 +1415,12 @@ export default function Index() {
                           {renderIconePorId(carteira.icone || 'wallet', 'w-4 h-4')}
                         </div>
                         <div>
+                          {/* C1 itens 3–4 — sem lápis e sem balança aqui:
+                               edição/ajuste/conciliação ficam em Minhas Contas/Carteira. */}
                           <div className="flex items-center gap-2">
                             <span className="text-xs md:text-sm font-semibold text-slate-800">
                               {carteira.nome}
                             </span>
-                            <button
-                              onClick={() => abrirEdicaoCarteira(carteira)}
-                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-700 transition"
-                              title="Editar nome da carteira"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                            </button>
-                            <button
-                              onClick={() => abrirAjusteCarteira(carteira)}
-                              className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-700 transition"
-                              title="Ajustar Saldo da Carteira"
-                              aria-label="Ajustar Saldo da Carteira"
-                            >
-                              <Scale className="w-3 h-3" />
-                            </button>
                           </div>
                           <div className="text-[11px] text-slate-400">Dinheiro em espécie</div>
                         </div>
