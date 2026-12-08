@@ -507,12 +507,17 @@ export default function ContasPage() {
     }
   }
 
-  // C1 — contas/carteiras ativas alimentam os cards, os saldos e a Central;
-  // as arquivadas permanecem na listagem em baixo contraste.
+  // C1 — contas/carteiras ATIVAS alimentam seleção/Central e escondem do
+  // "Pago com"/"Recebido em"; as arquivadas permanecem na listagem em baixo
+  // contraste.
   const contasAtivas = contas.filter((c: any) => c.ativa !== false)
   const carteirasAtivas = carteiras.filter((m: any) => m.ativo !== false)
 
-  const totalSaldoGeral = contasAtivas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
+  // C2-parte 2 — REGRA MESTRA: arquivar NUNCA altera nenhum número. O Saldo
+  // Total soma TODAS as contas carregadas (inclusive arquivadas); os contadores
+  // do card (Correntes/Reservas/Investimentos) seguem a mesma regra.
+  const totalSaldoGeral = contas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
+  const contasParaContadores = contas
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
@@ -538,8 +543,8 @@ export default function ContasPage() {
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500">
-              Soma do saldo de {contasAtivas.length}{' '}
-              {contasAtivas.length === 1 ? 'conta ativa' : 'contas ativas'}
+              Soma do saldo de {contas.length} {contas.length === 1 ? 'conta' : 'contas'}
+              {contas.some((c: any) => c.ativa === false) ? ' (inclui arquivadas)' : ''}
             </p>
           </CardContent>
         </Card>
@@ -549,7 +554,7 @@ export default function ContasPage() {
             <div>
               <div className="text-[11px] text-slate-500 font-medium">Contas Correntes</div>
               <div className="text-base font-bold text-slate-800 mt-0.5">
-                {contasAtivas.filter((c) => c.tipo === 'movimento').length}
+                {contasParaContadores.filter((c) => c.tipo === 'movimento').length}
               </div>
             </div>
             <div>
@@ -561,15 +566,16 @@ export default function ContasPage() {
               </div>
               <div className="text-base font-bold text-slate-800 mt-0.5">
                 {
-                  contasAtivas.filter((c) => c.tipo.includes('Reserva') || c.tipo === 'provisao')
-                    .length
+                  contasParaContadores.filter(
+                    (c) => c.tipo.includes('Reserva') || c.tipo === 'provisao',
+                  ).length
                 }
               </div>
             </div>
             <div>
               <div className="text-[11px] text-slate-500 font-medium">Investimentos</div>
               <div className="text-base font-bold text-slate-800 mt-0.5">
-                {contasAtivas.filter((c) => c.tipo === 'investimento').length}
+                {contasParaContadores.filter((c) => c.tipo === 'investimento').length}
               </div>
             </div>
           </div>

@@ -1287,15 +1287,18 @@ export default function CartoesPage() {
   const handleExcluir = async (c: Cartao) => {
     if (!wsId) return
 
-    let temLancamentos = false
+    // C2-parte 2 — A checagem prévia vem do BANCO (RPC), mesmo padrão da conta:
+    // falha na checagem ⇒ conserva (não permite exclusão).
+    let podeExcluir = false
     try {
-      temLancamentos = (await cartaoService.contarLancamentosCartao(wsId, c.id)) > 0
+      const checagem = await cartaoService.verificarPodeExcluir(wsId, c.id)
+      podeExcluir = Boolean(checagem?.pode_excluir)
     } catch (e: any) {
       console.warn('Erro na checagem prévia de exclusão do cartão:', e)
-      temLancamentos = true
+      podeExcluir = false
     }
 
-    if (temLancamentos) {
+    if (!podeExcluir) {
       setModalConfirmacaoConfig({
         title: 'Cartão com lançamentos',
         description:
@@ -1331,15 +1334,15 @@ export default function CartoesPage() {
     setModalConfirmacaoExclusaoOpen(true)
   }
 
-  // C2 — totais consideram só os cartões ATIVOS; arquivados continuam listados
-  // em baixo contraste, mas ficam fora do consolidado.
-  const cartoesAtivos = cartoes.filter((c: any) => c.ativo !== false)
-  const limiteTotal = cartoesAtivos.reduce((acc, c) => acc + (c.limite || 0), 0)
-  const faturaTotal = cartoesAtivos.reduce((acc, c) => acc + (c.fatura_atual || 0), 0)
+  // C2-parte 2 — REGRA MESTRA: arquivar NUNCA altera nenhum número. Os totais
+  // do resumo somam TODOS os cartões carregados (como a Página Inicial já faz);
+  // o único efeito de arquivar é sumir do "Pago com" de novos lançamentos.
+  const limiteTotal = cartoes.reduce((acc, c) => acc + (c.limite || 0), 0)
+  const faturaTotal = cartoes.reduce((acc, c) => acc + (c.fatura_atual || 0), 0)
   // Regra SAP-4 BLOCO 1: O Total Comprometido engloba todos os cartões e é um valor GLOBAL único
   // vindo diretamente do cálculo definitivo do banco de dados (obter_cartoes_consolidado_rpc),
   // idêntico independente da competência selecionada. Nunca deduzir no cliente pela competência atual.
-  const totalComprometidoGeral = cartoesAtivos.reduce((acc, c) => {
+  const totalComprometidoGeral = cartoes.reduce((acc, c) => {
     return acc + Number(c.total_comprometido || 0)
   }, 0)
 
@@ -1426,8 +1429,9 @@ export default function CartoesPage() {
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500">
-              Soma de {cartoesAtivos.length}{' '}
-              {cartoesAtivos.length === 1 ? 'cartão cadastrado' : 'cartões cadastrados'}
+              Soma de {cartoes.length}{' '}
+              {cartoes.length === 1 ? 'cartão cadastrado' : 'cartões cadastrados'}
+              {cartoes.some((c: any) => c.ativo === false) ? ' (inclui arquivados)' : ''}
             </p>
           </CardContent>
         </Card>

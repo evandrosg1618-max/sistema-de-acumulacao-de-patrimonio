@@ -1068,61 +1068,38 @@ export const cartaoService = {
     return data
   },
 
-  async verificarPodeDesativar(
+  // C2-parte 2 — A exclusão do cartão é FEITA NO SERVIDOR (RPC transacional):
+  // a trava de lançamentos é refeita no banco e recusa a exclusão quando
+  // houver — nunca pode depender só da interface (workspaces de terceiros).
+  async softDelete(id: string, workspaceId: string, userId?: string): Promise<void> {
+    const { data, error } = await db.rpc('excluir_cartao_rpc', {
+      p_workspace_id: workspaceId,
+      p_cartao_id: id,
+      p_user_id: userId || null,
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Erro ao excluir cartão no servidor.')
+    }
+
+    const resultado = data as any
+    if (resultado && resultado.sucesso === false) {
+      throw new Error(resultado.mensagem || 'Cartão não pode ser excluído.')
+    }
+  },
+
+  // C2-parte 2 — Checagem prévia de exclusão vem do BANCO (mesmo padrão de
+  // verificar_pode_excluir_conta_rpc): {pode_excluir, motivo, total_lancamentos}.
+  async verificarPodeExcluir(
     workspaceId: string,
     cartaoId: string,
-  ): Promise<{
-    pode_desativar: boolean
-    motivos?: string[]
-    faturas_nao_pagas?: number
-    recorrentes_futuros?: number
-    parcelas_futuras?: number
-  }> {
-    const { data, error } = await db.rpc('verificar_pode_desativar_cartao_rpc', {
+  ): Promise<{ pode_excluir: boolean; motivo?: string | null; total_lancamentos: number }> {
+    const { data, error } = await db.rpc('verificar_pode_excluir_cartao_rpc', {
       p_workspace_id: workspaceId,
       p_cartao_id: cartaoId,
     })
     if (error) throw error
     return data as any
-  },
-
-  async softDelete(id: string, workspaceId: string, userId?: string): Promise<void> {
-    const checagem = await this.verificarPodeDesativar(workspaceId, id)
-    if (!checagem.pode_desativar) {
-      const msg =
-        checagem.motivos && checagem.motivos.length > 0
-          ? checagem.motivos.join(' ')
-          : 'O cartão possui faturas pendentes, parcelas futuras ou despesas recorrentes ativas e não pode ser desativado.'
-      throw new Error(msg)
-    }
-
-    const anterior = await this.getById(id)
-    const { error } = await db
-      .from('cartoes')
-      .update({
-        deleted_at: new Date().toISOString(),
-        ativo: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id)
-      .eq('workspace_id', workspaceId)
-
-    if (error) throw error
-
-    await db
-      .from('meios_pagamento')
-      .update({ ativo: false })
-      .eq('cartao_id', id)
-      .eq('workspace_id', workspaceId)
-
-    await auditoriaService.registrar({
-      workspace_id: workspaceId,
-      entidade: 'cartoes',
-      entidade_id: id,
-      acao: 'delete',
-      estado_anterior: anterior,
-      created_by: userId,
-    })
   },
 
   // C2 — Arquivar/Desarquivar cartão (espelho da C1 em contas): inverte SOMENTE
@@ -1166,36 +1143,6 @@ export const cartaoService = {
       estado_anterior: anterior,
       created_by: userId,
     })
-  },
-
-  // C2 — Exclusão só SEM lançamentos: conta lançamentos vinculados ao cartão
-  // (cartao_id direto) ou ao seu meio de pagamento CARTAO (meio_pagamento_id).
-  async contarLancamentosCartao(workspaceId: string, cartaoId: string): Promise<number> {
-    const { count: countDiretos, error: errDiretos } = await db
-      .from('lancamentos')
-      .select('id', { count: 'exact', head: true })
-      .eq('workspace_id', workspaceId)
-      .eq('cartao_id', cartaoId)
-    if (errDiretos) throw errDiretos
-
-    const { data: meios, error: errMeios } = await db
-      .from('meios_pagamento')
-      .select('id')
-      .eq('workspace_id', workspaceId)
-      .eq('cartao_id', cartaoId)
-    if (errMeios) throw errMeios
-
-    const idsMeios = (meios || []).map((m: any) => m.id)
-    if (idsMeios.length === 0) return countDiretos || 0
-
-    const { count: countViaMeio, error: errViaMeio } = await db
-      .from('lancamentos')
-      .select('id', { count: 'exact', head: true })
-      .eq('workspace_id', workspaceId)
-      .in('meio_pagamento_id', idsMeios)
-    if (errViaMeio) throw errViaMeio
-
-    return Math.max(countDiretos || 0, countViaMeio || 0)
   },
 }
 
