@@ -469,7 +469,7 @@ export default function ContasPage() {
     setDialogExclusaoTexto(
       tipoAcao === 'conta'
         ? 'Tem certeza que deseja arquivar esta conta? Ele não poderá ser utilizado como meio de pagamento.'
-        : 'Tem certeza que deseja arquivar esta carteira? Ele não poderá ser utilizado como meio de pagamento.',
+        : 'Tem certeza que deseja arquivar esta carteira? Ela não poderá ser utilizada como meio de pagamento.',
     )
     setDialogExclusaoOpen(true)
   }
