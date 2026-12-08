@@ -1285,6 +1285,67 @@ export const meioPagamentoService = {
   ): Promise<any> {
     return this.update(id, workspaceId, { ativo }, userId)
   },
+
+  // C1-parte 2 — Espelha contaService.arquivar para carteiras (meios_pagamento
+  // tipo DINHEIRO): só inverte o flag ativo; nada de dados é apagado.
+  async arquivar(
+    id: string,
+    workspaceId: string,
+    arquivar: boolean = true,
+    userId?: string,
+  ): Promise<any> {
+    return this.update(id, workspaceId, { ativo: !arquivar }, userId)
+  },
+
+  // C1-parte 2 — Conta lançamentos NÃO excluídos atribuídos à carteira
+  // (meio_pagamento_id), critério único com listDinheiroComSaldo: pago, não
+  // cancelado, deleted_at null. Usado na checagem "excluir só sem lançamentos".
+  async contarLancamentos(workspaceId: string, meioPagamentoId: string): Promise<number> {
+    const { count, error } = await db
+      .from('lancamentos')
+      .select('id', { count: 'exact', head: true })
+      .eq('workspace_id', workspaceId)
+      .eq('meio_pagamento_id', meioPagamentoId)
+      .is('deleted_at', null)
+
+    if (error) throw error
+    return count || 0
+  },
+
+  // C1-parte 2 — excluir carteira: só é permitido SEM lançamentos atribuídos
+  // (mesma checagem de contarLancamentos). Soft delete consistente com contas.
+  async softDelete(id: string, workspaceId: string, userId?: string): Promise<void> {
+    const total = await this.contarLancamentos(workspaceId, id)
+    if (total > 0) {
+      throw new Error(
+        'Essa carteira possui lançamentos registrados. Não pode ser excluída. Deseja arquivá-la?',
+      )
+    }
+
+    const anterior = await db
+      .from('meios_pagamento')
+      .select('*')
+      .eq('id', id)
+      .eq('workspace_id', workspaceId)
+      .single()
+
+    const { error } = await db
+      .from('meios_pagamento')
+      .delete()
+      .eq('id', id)
+      .eq('workspace_id', workspaceId)
+
+    if (error) throw error
+
+    await auditoriaService.registrar({
+      workspace_id: workspaceId,
+      entidade: 'meios_pagamento',
+      entidade_id: id,
+      acao: 'delete',
+      estado_anterior: anterior?.data || null,
+      created_by: userId,
+    })
+  },
 }
 
 // ----------------------------------------------------

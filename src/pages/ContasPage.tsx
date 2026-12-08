@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
-import { contaService } from '@/services/sap'
+import { contaService, meioPagamentoService } from '@/services/sap'
 import { Conta, TipoConta } from '@/types/sap'
 import { formatMoneyBRL } from '@/lib/formatters'
 import {
   Wallet,
-  Plus,
   Edit2,
   Trash2,
   Landmark,
@@ -15,15 +14,12 @@ import {
   Sparkles,
   Layers,
   Check,
-  Eye,
-  EyeOff,
   Archive,
   ArchiveRestore,
   Banknote,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -58,9 +54,7 @@ import { toast } from 'sonner'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
 import { CentralAjustesModal } from '@/components/CentralAjustesModal'
-import { meioPagamentoService } from '@/services/sap'
-import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
-import { Scale } from 'lucide-react'
+import { renderIconePorId, SeletorVisualIconeCor } from '@/components/SeletorVisualIconeCor'
 
 const TIPOS_CONTA: { label: string; value: TipoConta; desc: string; icon: any }[] = [
   {
@@ -113,13 +107,7 @@ const PALETA_CORES = [
   '#64748B', // Slate
 ]
 
-export interface ContasPageProps {
-  // C1 — lápis da CARTEIRA: abre a edição da carteira (modal que vive na
-  // Página Inicial) — edição/ajuste/conciliação da carteira ficam em Minhas Contas.
-  aoEditarCarteira?: (carteira: any) => void
-}
-
-export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
+export default function ContasPage() {
   const { currentWorkspace, user } = useAuth()
   const [contas, setContas] = useState<Conta[]>([])
   const [loading, setLoading] = useState(true)
@@ -133,9 +121,6 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
   const [saldoInicial, setSaldoInicial] = useState('0,00')
   const [cor, setCor] = useState('#10B981')
   const [icone, setIcone] = useState('wallet')
-
-  // Modal padrão de exclusão / bloqueio referencial com opção de arquivar (6.2)
-  const [dialogExclusaoOpen, setDialogExclusaoOpen] = useState(false)
 
   // Build B1 — Ajuste de Saldo Bancário/Carteira a partir da edição de conta:
   // janela da Central aberta sobre o modal de edição, com a conta pré-selecionada
@@ -155,10 +140,9 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
     setAjusteCarteiraOpen(true)
   }
 
-  // C1 — cadastro de carteira/Dinheiro em Espécie nesta tela: abre o MESMO
-  // modal (SeletorVisualIconeCor + cores SAP) usado pela tela antiga de Meios
-  // de Pagamento, no modo criação. Arquivar/Desarquivar/Excluir usam o
-  // meioPagamentoService (mesmo soft delete das contas).
+  // C1 — cadastro/edição de carteira/Dinheiro em Espécie nesta tela: MESMO padrão
+  // do modal da Página Inicial (SeletorVisualIconeCor + cores SAP). O Ajustar
+  // Saldo vive DENTRO da edição (botão), não mais como botão de card/linha.
   const [modalCarteiraOpen, setModalCarteiraOpen] = useState(false)
   const [editCarteira, setEditCarteira] = useState<any>(null)
   const [nomeCarteira, setNomeCarteira] = useState('')
@@ -189,14 +173,29 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
     setModalCarteiraOpen(true)
   }
 
-  const confirmarSaldoInicialCarteira = () => {
-    if (!wsId || !carteiraParaExcluir) return
-    handleSalvarCarteira(true)
+  // Dentro da edição da carteira: "Ajustar Saldo da Carteira" abre a Central com
+  // a carteira pré-selecionada (fecha o modal de edição; a Central recarrega).
+  const despacharAjusteCarteira = () => {
+    if (!editCarteira) return
+    setModalCarteiraOpen(false)
+    setCarteiraParaAjuste(editCarteira)
+    setAjusteCarteiraOpen(true)
   }
 
-  // Parte A (0.0.161) — teclado virtual no modal de conta (formulário)
+  // Parte A (0.0.161) — teclado virtual nos modais (formulários)
   const refCorpoTeclado = useTecladoVirtualVisivel(modalOpen)
-  const [contaParaExcluir, setContaParaExcluir] = useState<Conta | null>(null)
+  const refCorpoTecladoCarteira = useTecladoVirtualVisivel(modalCarteiraOpen)
+
+  // C1 — diálogo unificado de EXCLUIR / ARQUIVAR (conta e carteira), com os
+  // textos exatos homologados e a checagem prévia de lançamentos.
+  const [dialogExclusaoOpen, setDialogExclusaoOpen] = useState(false)
+  const [dialogExclusaoModo, setDialogExclusaoModo] = useState<
+    'excluir' | 'bloqueado' | 'arquivar'
+  >('excluir')
+  const [dialogExclusaoTitulo, setDialogExclusaoTitulo] = useState('')
+  const [dialogExclusaoTexto, setDialogExclusaoTexto] = useState('')
+  const [alvoAcao, setAlvoAcao] = useState<{ tipo: 'conta' | 'carteira'; item: any } | null>(null)
+  const [saldoAlvo, setSaldoAlvo] = useState(0)
 
   // B3 — carteiras em espécie: um único card nesta tela listando as carteiras
   // (DINHEIRO) com ícone/cor (padrão da B2 / SeletorVisualIconeCor) e saldo
@@ -204,20 +203,17 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
   const [carteiras, setCarteiras] = useState<any[]>([])
   const [ajusteCarteiraOpen, setAjusteCarteiraOpen] = useState(false)
   const [carteiraParaAjuste, setCarteiraParaAjuste] = useState<any>(null)
-  const [bloqueioExclusao, setBloqueioExclusao] = useState<{
-    bloqueado: boolean
-    motivo?: string
-  }>({ bloqueado: false })
 
   const wsId =
     currentWorkspace?.workspace_id || localStorage.getItem('sap_active_workspace_id') || undefined
-  const isAdmin = currentWorkspace?.perfil === 'Administrador'
 
   const carregarContas = async () => {
     if (!wsId) return
     setLoading(true)
     try {
-      const data = await contaService.list(wsId, false)
+      // C1 — carrega TAMBÉM as arquivadas (inativas): continuam na listagem em
+      // baixo contraste, com botão Desarquivar ativo.
+      const data = await contaService.list(wsId, true)
       setContas(data)
     } catch (err: any) {
       toast.error('Erro ao carregar contas: ' + (err.message || 'tente novamente'))
@@ -231,7 +227,8 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
     try {
       // MESMA fonte da Página Inicial e da Central: valor_inicial ± lançamentos
       // atribuídos (meio_pagamento_id, pago, não excluído — fórmula única B2.2b).
-      const lista = await meioPagamentoService.listDinheiroComSaldo(wsId, true)
+      // Flag false = inclui carteiras arquivadas (baixo contraste + Desarquivar).
+      const lista = await meioPagamentoService.listDinheiroComSaldo(wsId, false)
       setCarteiras(lista)
     } catch (err: any) {
       console.warn('Falha ao carregar carteiras em espécie:', err?.message)
@@ -330,62 +327,9 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
     }
   }
 
-  const handleExcluir = async (c: Conta) => {
-    if (!wsId) return
-    setContaParaExcluir(c)
-
-    // Checagem atômica no banco de dados se há movimentação efetivada
-    try {
-      const checagem = await contaService.verificarPodeExcluir(wsId, c.id)
-      if (!checagem.pode_excluir) {
-        setBloqueioExclusao({
-          bloqueado: true,
-          motivo:
-            checagem.motivo ||
-            'Esta conta possui movimentações efetivadas e não pode ser excluída para preservar o histórico. Você pode arquivá-la e depois desarquivá-la quando desejar.',
-        })
-      } else {
-        setBloqueioExclusao({ bloqueado: false })
-      }
-    } catch (e) {
-      console.warn('Erro na checagem prévia de exclusão:', e)
-      setBloqueioExclusao({ bloqueado: false })
-    }
-
-    setDialogExclusaoOpen(true)
-  }
-
-  const confirmarExclusao = async () => {
-    if (!wsId || !contaParaExcluir) return
-    try {
-      await contaService.softDelete(contaParaExcluir.id, wsId, user?.id)
-      toast.success(`Conta "${contaParaExcluir.nome}" removida com sucesso.`)
-      setDialogExclusaoOpen(false)
-      setContaParaExcluir(null)
-      await carregarContas()
-    } catch (err: any) {
-      toast.error(err.message || 'Erro ao excluir conta.')
-    }
-  }
-
-  const handleArquivarConta = async () => {
-    if (!wsId || !contaParaExcluir) return
-    try {
-      await contaService.arquivar(contaParaExcluir.id, wsId, true, user?.id)
-      toast.success(
-        `Conta "${contaParaExcluir.nome}" arquivada com sucesso. Você poderá desarquivá-la a qualquer momento.`,
-      )
-      setDialogExclusaoOpen(false)
-      setContaParaExcluir(null)
-      await carregarContas()
-    } catch (err: any) {
-      toast.error('Erro ao arquivar conta: ' + (err.message || 'tente novamente'))
-    }
-  }
-
-  // C1 — salvar carteira (criar/editar). A validação de exclusão/arquivamento
-  // usa o MESMO padrão do fluxo de contas (verificarPodeExcluir).
-  const handleSalvarCarteira = async (forcarSaldoInicial = false) => {
+  // C1 — salvar carteira (criar/editar). O saldo inicial só é gravado na criação;
+  // na edição ele pode ser corrigido (mesma regra do modal da Página Inicial).
+  const handleSalvarCarteira = async () => {
     if (!wsId) return
     const formNome = nomeCarteira.trim()
     if (!formNome) {
@@ -397,47 +341,57 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
     setSavingCarteira(true)
     try {
       if (editCarteira) {
-        await meioPagamentoService.update(editCarteira.id, wsId, {
-          nome: formNome,
-          icone: iconeCarteira,
-          cor: corCarteira,
-        })
+        await meioPagamentoService.update(
+          editCarteira.id,
+          wsId,
+          {
+            nome: formNome,
+            icone: iconeCarteira,
+            cor: corCarteira,
+            valor_inicial: saldoNumerico,
+          },
+          user?.id,
+        )
         toast.success(`Carteira "${formNome}" atualizada com sucesso!`)
       } else {
-        if (saldoNumerico !== 0 && !forcarSaldoInicial) {
-          setAvisoSaldoInicialCarteira({
-            titulo: 'Carteira com saldo inicial',
-            descricao: `Essa carteira possui o saldo de ${formatMoneyBRL(saldoNumerico)}, tem certeza que deseja salvá-la?`,
-          })
-          setSavingCarteira(false)
-          return
-        }
-        await meioPagamentoService.create({
-          workspace_id: wsId,
-          nome: formNome,
-          tipo: 'DINHEIRO',
+        await meioPagamentoService.createDinheiro(wsId, formNome, user?.id, {
           valor_inicial: saldoNumerico,
           icone: iconeCarteira,
           cor: corCarteira,
-        } as any)
+        })
         toast.success(`Carteira "${formNome}" cadastrada com sucesso!`)
       }
-      setAvisoSaldoInicialCarteira(null)
       setModalCarteiraOpen(false)
       setEditCarteira(null)
       await carregarCarteiras()
-      ecatch - placeholder
+    } catch (err: any) {
+      toast.error('Erro ao salvar carteira: ' + (err.message || 'tente novamente'))
     } finally {
       setSavingCarteira(false)
     }
   }
 
-  const handleArquivarCarteira = async (m: any, novoEstado: boolean) => {
+  const handleArquivarConta = async (c: Conta, arquivar: boolean = true) => {
     if (!wsId) return
     try {
-      await meioPagamentoService.arquivar(m.id, wsId, novoEstado, user?.id)
+      await contaService.arquivar(c.id, wsId, arquivar, user?.id)
       toast.success(
-        novoEstado
+        arquivar
+          ? `Conta "${c.nome}" arquivada com sucesso. Você poderá desarquivá-la a qualquer momento.`
+          : `Conta "${c.nome}" desarquivada com sucesso.`,
+      )
+      await carregarContas()
+    } catch (err: any) {
+      toast.error('Erro ao arquivar conta: ' + (err.message || 'tente novamente'))
+    }
+  }
+
+  const handleArquivarCarteira = async (m: any, arquivar: boolean = true) => {
+    if (!wsId) return
+    try {
+      await meioPagamentoService.arquivar(m.id, wsId, arquivar, user?.id)
+      toast.success(
+        arquivar
           ? `Carteira "${m.nome}" arquivada com sucesso. Você poderá desarquivá-la a qualquer momento.`
           : `Carteira "${m.nome}" desarquivada com sucesso.`,
       )
@@ -447,7 +401,118 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
     }
   }
 
-  const totalSaldoGeral = contas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
+  // C1 — Excluir CONTA: checagem atômica no banco (RPC). Sem lançamentos →
+  // confirmação com o saldo; com lançamentos → oferece arquivar.
+  const abrirExclusaoConta = async (c: Conta) => {
+    if (!wsId) return
+    setAlvoAcao({ tipo: 'conta', item: c })
+    setSaldoAlvo(c.saldo_atual || 0)
+    let podeExcluir = false
+    try {
+      const checagem = await contaService.verificarPodeExcluir(wsId, c.id)
+      podeExcluir = !!checagem.pode_excluir
+    } catch (e) {
+      console.warn('Erro na checagem prévia de exclusão:', e)
+      podeExcluir = false
+    }
+    if (podeExcluir) {
+      setDialogExclusaoModo('excluir')
+      setDialogExclusaoTitulo('Excluir Conta')
+      setDialogExclusaoTexto(
+        `Essa conta possui o saldo de ${formatMoneyBRL(saldoAlvo)}, tem certeza que deseja excluí-la?`,
+      )
+    } else {
+      setDialogExclusaoModo('bloqueado')
+      setDialogExclusaoTitulo('Conta com lançamentos')
+      setDialogExclusaoTexto(
+        'Essa conta possui lançamentos registrados. Não pode ser excluída. Deseja arquivá-la?',
+      )
+    }
+    setDialogExclusaoOpen(true)
+  }
+
+  // C1 — Excluir CARTEIRA: só sem lançamentos atribuídos (deleted_at null); com
+  // saldo e sem lançamentos → confirmação com o saldo; com lançamentos → oferece
+  // arquivar (mesma confirmação do Arquivar).
+  const abrirExclusaoCarteira = async (m: any) => {
+    if (!wsId) return
+    setAlvoAcao({ tipo: 'carteira', item: m })
+    setSaldoAlvo(m.saldo_atual || 0)
+    let temLancamentos = false
+    try {
+      temLancamentos = (await meioPagamentoService.contarLancamentos(wsId, m.id)) > 0
+    } catch (e) {
+      console.warn('Erro na checagem prévia de exclusão da carteira:', e)
+      temLancamentos = false
+    }
+    if (temLancamentos) {
+      setDialogExclusaoModo('bloqueado')
+      setDialogExclusaoTitulo('Carteira com lançamentos')
+      setDialogExclusaoTexto(
+        'Essa carteira possui lançamentos registrados. Não pode ser excluída. Deseja arquivá-la?',
+      )
+    } else {
+      setDialogExclusaoModo('excluir')
+      setDialogExclusaoTitulo('Excluir Carteira')
+      setDialogExclusaoTexto(
+        `Essa carteira possui o saldo de ${formatMoneyBRL(saldoAlvo)}, tem certeza que deseja excluí-la?`,
+      )
+    }
+    setDialogExclusaoOpen(true)
+  }
+
+  // C1 — Arquivar com o texto EXATO homologado (Sim/Não).
+  const abrirArquivar = (tipoAcao: 'conta' | 'carteira', item: any) => {
+    setAlvoAcao({ tipo: tipoAcao, item })
+    setDialogExclusaoModo('arquivar')
+    setDialogExclusaoTitulo(tipoAcao === 'conta' ? 'Arquivar Conta' : 'Arquivar Carteira')
+    setDialogExclusaoTexto(
+      tipoAcao === 'conta'
+        ? 'Tem certeza que deseja arquivar esta conta? Ele não poderá ser utilizado como meio de pagamento.'
+        : 'Tem certeza que deseja arquivar esta carteira? Ele não poderá ser utilizado como meio de pagamento.',
+    )
+    setDialogExclusaoOpen(true)
+  }
+
+  const confirmarDialogoExclusao = async () => {
+    if (!wsId || !alvoAcao) return
+    const { tipo, item } = alvoAcao
+    // "Sim" no diálogo de bloqueio abre a MESMA confirmação do Arquivar.
+    if (dialogExclusaoModo === 'bloqueado') {
+      abrirArquivar(tipo, item)
+      return
+    }
+    try {
+      if (dialogExclusaoModo === 'excluir') {
+        if (tipo === 'conta') {
+          await contaService.softDelete(item.id, wsId, user?.id)
+          toast.success(`Conta "${item.nome}" excluída com sucesso.`)
+          await carregarContas()
+        } else {
+          await meioPagamentoService.softDelete(item.id, wsId, user?.id)
+          toast.success(`Carteira "${item.nome}" excluída com sucesso.`)
+          await carregarCarteiras()
+        }
+      } else if (dialogExclusaoModo === 'arquivar') {
+        if (tipo === 'conta') {
+          await handleArquivarConta(item, true)
+        } else {
+          await handleArquivarCarteira(item, true)
+        }
+      }
+      setDialogExclusaoOpen(false)
+      setAlvoAcao(null)
+    } catch (err: any) {
+      toast.error(err.message || 'Não foi possível concluir a operação.')
+    }
+  }
+
+  // C1 — contas/carteiras ativas alimentam os cards, os saldos e a Central;
+  // as arquivadas permanecem na listagem em baixo contraste.
+  const contasAtivas = contas.filter((c: any) => c.ativa !== false)
+  const carteirasAtivas = carteiras.filter((m: any) => m.ativo !== false)
+
+  const totalSaldoGeral = contasAtivas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-6">
@@ -473,8 +538,8 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500">
-              Soma do saldo de {contas.length}{' '}
-              {contas.length === 1 ? 'conta ativa' : 'contas ativas'}
+              Soma do saldo de {contasAtivas.length}{' '}
+              {contasAtivas.length === 1 ? 'conta ativa' : 'contas ativas'}
             </p>
           </CardContent>
         </Card>
@@ -484,7 +549,7 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
             <div>
               <div className="text-[11px] text-slate-500 font-medium">Contas Correntes</div>
               <div className="text-base font-bold text-slate-800 mt-0.5">
-                {contas.filter((c) => c.tipo === 'movimento').length}
+                {contasAtivas.filter((c) => c.tipo === 'movimento').length}
               </div>
             </div>
             <div>
@@ -495,23 +560,25 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
                 Provisões
               </div>
               <div className="text-base font-bold text-slate-800 mt-0.5">
-                {contas.filter((c) => c.tipo.includes('Reserva') || c.tipo === 'provisao').length}
+                {
+                  contasAtivas.filter((c) => c.tipo.includes('Reserva') || c.tipo === 'provisao')
+                    .length
+                }
               </div>
             </div>
             <div>
               <div className="text-[11px] text-slate-500 font-medium">Investimentos</div>
               <div className="text-base font-bold text-slate-800 mt-0.5">
-                {contas.filter((c) => c.tipo === 'investimento').length}
+                {contasAtivas.filter((c) => c.tipo === 'investimento').length}
               </div>
             </div>
           </div>
         </Card>
       </div>
 
-      {/* B3 — CARD ÚNICO: Carteira/Dinheiro em Espécie (substitui os 2 cards
-          duplicados "Carteiras em Espécie" que existiam nesta tela). Mesmo padrão
-          visual da B2 (ícone/cor via SeletorVisualIconeCor/renderIconePorId) e
-          mesma fórmula de saldo da Página Inicial e da Central. */}
+      {/* B3 — CARD ÚNICO: Carteira/Dinheiro em Espécie. C1: o cabeçalho traz o
+          botão verde "+Nova Carteira/Dinheiro" (cadastro); o Ajustar Saldo ficou
+          DENTRO da edição (lápis de cada carteira). */}
       <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
         <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
           <CardTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -519,17 +586,11 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
             Carteira/Dinheiro em Espécie
           </CardTitle>
           <Button
-            onClick={() => {
-              // Criação de carteiras continua no fluxo da Página Inicial/
-              // Meios de Pagamento — aqui o card é de consulta e ajuste.
-              setAjusteCarteiraOpen(true)
-            }}
-            variant="outline"
+            onClick={abrirNovaCarteira}
             size="sm"
-            className="text-xs text-emerald-700 border-emerald-200 bg-emerald-50 hover:bg-emerald-100"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
           >
-            <Scale className="w-3.5 h-3.5 mr-1" />
-            Ajustar Saldo
+            +Nova Carteira/Dinheiro
           </Button>
         </CardHeader>
 
@@ -543,10 +604,13 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
               {carteiras.map((carteira) => {
                 const saldo = carteira.saldo_atual || 0
                 const isNegativo = saldo < 0
+                const arquivada = carteira.ativo === false
                 return (
                   <div
                     key={carteira.id}
-                    className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition"
+                    className={`p-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition ${
+                      arquivada ? 'opacity-60' : ''
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {/* Padrão da B2 — fallback wallet/verde p/ carteiras antigas */}
@@ -560,7 +624,9 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
                         <div className="font-semibold text-slate-900 text-sm md:text-base break-words">
                           {carteira.nome}
                         </div>
-                        <div className="text-xs text-slate-500 mt-0.5">Dinheiro em espécie</div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          Dinheiro em espécie{arquivada ? ' • Arquivada' : ''}
+                        </div>
                       </div>
                     </div>
 
@@ -575,16 +641,55 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
                         </div>
                         <div className="text-[11px] text-slate-400">Saldo atual</div>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => abrirAjusteCarteira(carteira)}
-                        title="Ajustar Saldo da Carteira"
-                        aria-label={`Ajustar Saldo da Carteira ${carteira.nome}`}
-                        className="h-8 w-8 text-slate-500 hover:text-slate-900"
-                      >
-                        <Scale className="w-3.5 h-3.5" />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        {arquivada ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleArquivarCarteira(carteira, false)}
+                            title="Desarquivar carteira"
+                            aria-label={`Desarquivar carteira ${carteira.nome}`}
+                            className="h-8 w-8 text-emerald-600 hover:text-emerald-700"
+                          >
+                            <ArchiveRestore className="w-3.5 h-3.5" />
+                          </Button>
+                        ) : (
+                          <>
+                            {/* C1 — lápis da carteira: abre a EDIÇÃO (o Ajustar
+                                Saldo vive dentro da edição) */}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => abrirEdicaoCarteira(carteira)}
+                              title="Editar carteira"
+                              aria-label={`Editar carteira ${carteira.nome}`}
+                              className="h-8 w-8 text-slate-500 hover:text-slate-900"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => abrirArquivar('carteira', carteira)}
+                              title="Arquivar carteira"
+                              aria-label={`Arquivar carteira ${carteira.nome}`}
+                              className="h-8 w-8 text-slate-400 hover:text-amber-600"
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => abrirExclusaoCarteira(carteira)}
+                              title="Excluir carteira"
+                              aria-label={`Excluir carteira ${carteira.nome}`}
+                              className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )
@@ -594,7 +699,7 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
         </CardContent>
       </Card>
 
-      {/* Lista de Contas */}
+      {/* Lista de Contas — C1: "+Nova Conta" na margem direita, mesma linha do título */}
       <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">
         <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
           <div>
@@ -603,9 +708,16 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
               Contas Cadastradas
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
-              Clique para editar ou acompanhar os saldos por categoria de conta
+              Clique no lápis para editar ou acompanhar os saldos por categoria de conta
             </CardDescription>
           </div>
+          <Button
+            onClick={abrirNovo}
+            size="sm"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+          >
+            +Nova Conta
+          </Button>
         </CardHeader>
 
         <CardContent className="p-0">
@@ -636,11 +748,14 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
                 const tipoObj = TIPOS_CONTA.find((t) => t.value === conta.tipo)
                 const IconComponent = tipoObj?.icon || Wallet
                 const isNegativo = (conta.saldo_atual || 0) < 0
+                const arquivada = (conta as any).ativa === false
 
                 return (
                   <div
                     key={conta.id}
-                    className="p-4 flex max-sm:flex-col max-sm:items-start sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition"
+                    className={`p-4 flex max-sm:flex-col max-sm:items-start sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition ${
+                      arquivada ? 'opacity-60' : ''
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <div
@@ -664,6 +779,11 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
                           <span className="text-[10px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full font-medium">
                             {tipoObj?.label || conta.tipo}
                           </span>
+                          {arquivada && (
+                            <span className="text-[10px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full font-medium">
+                              Arquivada
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
                           <span>Saldo inicial: {formatMoneyBRL(conta.saldo_inicial)}</span>
@@ -686,24 +806,51 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
                       </div>
 
                       <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => abrirEdicao(conta)}
-                          title="Editar conta"
-                          className="h-8 w-8 text-slate-500 hover:text-slate-900"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleExcluir(conta)}
-                          title="Excluir conta"
-                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        {arquivada ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleArquivarConta(conta, false)}
+                            title="Desarquivar conta"
+                            aria-label={`Desarquivar conta ${conta.nome}`}
+                            className="h-8 w-8 text-emerald-600 hover:text-emerald-700"
+                          >
+                            <ArchiveRestore className="w-3.5 h-3.5" />
+                          </Button>
+                        ) : (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => abrirEdicao(conta)}
+                              title="Editar conta"
+                              aria-label={`Editar conta ${conta.nome}`}
+                              className="h-8 w-8 text-slate-500 hover:text-slate-900"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => abrirArquivar('conta', conta)}
+                              title="Arquivar conta"
+                              aria-label={`Arquivar conta ${conta.nome}`}
+                              className="h-8 w-8 text-slate-400 hover:text-amber-600"
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => abrirExclusaoConta(conta)}
+                              title="Excluir conta"
+                              aria-label={`Excluir conta ${conta.nome}`}
+                              className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -851,81 +998,164 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Caixa de diálogo padrão do sistema para Exclusão / Bloqueio com movimentação (6.2) */}
+      {/* Modal: Cadastro/Edição de Carteira/Dinheiro em Espécie (C1) */}
+      <Dialog open={modalCarteiraOpen} onOpenChange={setModalCarteiraOpen}>
+        <DialogContent className="sm:max-w-md">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleSalvarCarteira()
+            }}
+            className="relative"
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {editCarteira ? 'Editar Carteira em Espécie' : 'Nova Carteira/Dinheiro'}
+              </DialogTitle>
+              <DialogDescription>
+                Ideal para compras à vista em notas, feiras, pequenos trocos e pagamentos sem banco.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div ref={refCorpoTecladoCarteira} className="py-4 space-y-4">
+              <div>
+                <Label htmlFor="carteira-nome" className="text-xs font-semibold text-slate-700">
+                  Nome da Carteira / Espécie *
+                </Label>
+                <Input
+                  id="carteira-nome"
+                  value={nomeCarteira}
+                  onChange={(e) => setNomeCarteira(e.target.value)}
+                  placeholder="Ex: Dinheiro em Espécie, Carteira do Dia a Dia, Troco"
+                  className="mt-1"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div>
+                <Label
+                  htmlFor="carteira-valor-inicial"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Valor inicial (R$)
+                </Label>
+                <Input
+                  id="carteira-valor-inicial"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={valorInicialCarteira}
+                  onChange={(e) => setValorInicialCarteira(e.target.value.replace(/\./g, ','))}
+                  className="mt-1"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Quanto há em espécie hoje. Valores negativos podem ser digitados com sinal de
+                  menos (ex: -50,00).
+                </p>
+              </div>
+
+              {/* Mesmo seletor da Página Inicial / Categorias (B2) */}
+              <SeletorVisualIconeCor
+                iconeSelecionado={iconeCarteira}
+                corSelecionada={corCarteira}
+                onSelectIcone={setIconeCarteira}
+                onSelectCor={setCorCarteira}
+              />
+
+              {/* C1 — Ajustar Saldo vive DENTRO da edição da carteira */}
+              {editCarteira && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full text-emerald-700 border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold"
+                  onClick={despacharAjusteCarteira}
+                >
+                  Ajustar Saldo da Carteira
+                </Button>
+              )}
+            </div>
+
+            <DialogFooter {...rodapeAcoesAttr}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setModalCarteiraOpen(false)
+                  setEditCarteira(null)
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingCarteira}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {savingCarteira ? 'Salvando...' : editCarteira ? 'Salvar Alterações' : 'Cadastrar'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* C1 — diálogo unificado: Excluir (com saldo / bloqueado por lançamentos)
+          e Arquivar (texto exato homologado, Sim/Não) */}
       <AlertDialog open={dialogExclusaoOpen} onOpenChange={setDialogExclusaoOpen}>
         <AlertDialogContent className="bg-white text-slate-900 border-slate-200">
           <AlertDialogHeader>
             <div className="flex items-center gap-2">
               <div
                 className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                  bloqueioExclusao.bloqueado
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-rose-100 text-rose-700'
+                  dialogExclusaoModo === 'excluir'
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-amber-100 text-amber-700'
                 }`}
               >
-                {bloqueioExclusao.bloqueado ? (
-                  <AlertTriangle className="w-5 h-5" />
-                ) : (
+                {dialogExclusaoModo === 'excluir' ? (
                   <Trash2 className="w-5 h-5" />
+                ) : dialogExclusaoModo === 'arquivar' ? (
+                  <Archive className="w-5 h-5" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5" />
                 )}
               </div>
               <AlertDialogTitle className="text-base font-bold text-slate-900">
-                {bloqueioExclusao.bloqueado
-                  ? 'Conta com Movimentações Efetivadas'
-                  : 'Excluir Conta Bancária'}
+                {dialogExclusaoTitulo}
               </AlertDialogTitle>
             </div>
             <AlertDialogDescription className="text-xs text-slate-600 pt-2 leading-relaxed">
-              {bloqueioExclusao.bloqueado ? (
-                <>
-                  {bloqueioExclusao.motivo}
-                  <br />
-                  <br />
-                  Deseja <strong>arquivar</strong> a conta &ldquo;{contaParaExcluir?.nome}&rdquo;?
-                  Ela deixará de aparecer na lista ativa, e você poderá desarquivá-la quando
-                  desejar.
-                </>
-              ) : (
-                `Deseja realmente desativar/excluir a conta "${contaParaExcluir?.nome}"? Ela deixará de aparecer na lista ativa.`
-              )}
+              {dialogExclusaoTexto}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="pt-3 gap-2">
             <AlertDialogCancel
               onClick={() => {
                 setDialogExclusaoOpen(false)
-                setContaParaExcluir(null)
+                setAlvoAcao(null)
               }}
             >
-              Cancelar
+              {dialogExclusaoModo === 'excluir' ? 'Cancelar' : 'Não'}
             </AlertDialogCancel>
-            {bloqueioExclusao.bloqueado ? (
-              <Button
-                type="button"
-                onClick={handleArquivarConta}
-                className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Archive className="w-3.5 h-3.5" />
-                Arquivar Conta
-              </Button>
-            ) : (
-              <AlertDialogAction
-                onClick={confirmarExclusao}
-                className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
-              >
-                Confirmar Exclusão
-              </AlertDialogAction>
-            )}
+            <AlertDialogAction
+              onClick={confirmarDialogoExclusao}
+              className={`text-white text-xs font-semibold ${
+                dialogExclusaoModo === 'excluir'
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-amber-600 hover:bg-amber-700'
+              }`}
+            >
+              {dialogExclusaoModo === 'excluir' ? 'Excluir' : 'Sim'}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Build B1 — janela de Ajuste de Saldo Bancário/Carteira aberta pela
-          edição da conta (Conta Bancária/Carteira pré-selecionada por origem) */}
+      {/* Build B1 — janela de Ajuste de Saldo Bancário aberta pela edição da conta
+          (Conta Bancária pré-selecionada por origem) */}
       <CentralAjustesModal
         open={ajusteOpen}
         onOpenChange={setAjusteOpen}
-        contas={contas}
+        contas={contasAtivas}
         contaInicialId={editingConta?.id}
         telaInicial="saldo"
         workspaceId={wsId || undefined}
@@ -933,14 +1163,19 @@ export default function ContasPage({ aoEditarCarteira }: ContasPageProps) {
         onDadosAlterados={recarregarAposAjuste}
       />
 
-      {/* B3 — Central aberta com CARTEIRA pré-selecionada (botão balança do
-          card único "Carteira/Dinheiro em Espécie"); a mesma Central cobre
-          conta e carteira (p_meio_pagamento_id na RPC única). */}
+      {/* B3 — Central aberta com CARTEIRA pré-selecionada (Ajustar Saldo dentro
+          da edição da carteira); a mesma Central cobre conta e carteira
+          (p_meio_pagamento_id na RPC única). */}
       <CentralAjustesModal
         open={ajusteCarteiraOpen}
-        onOpenChange={setAjusteCarteiraOpen}
-        contas={contas}
-        carteiras={carteiras}
+        onOpenChange={(aberto) => {
+          if (!aberto) {
+            setAjusteCarteiraOpen(false)
+            setCarteiraParaAjuste(null)
+          }
+        }}
+        contas={contasAtivas}
+        carteiras={carteirasAtivas}
         carteiraInicialId={carteiraParaAjuste?.id}
         telaInicial="saldo"
         workspaceId={wsId || undefined}

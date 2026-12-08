@@ -68,10 +68,6 @@ const PublicRoute = ({ children }: { children: React.ReactNode }) => {
 }
 
 const AppRoutes = () => {
-  // C1 — a edição/ajuste/conciliação da carteira acontece DENTRO de Minhas
-  // Contas/Carteira; o lápis da carteira navega de volta à Página Inicial,
-  // que abre o modal de edição (via evento arkad:editar-carteira).
-  const navigate = useNavigate()
   return (
     <Routes>
       {/* Public Auth Routes */}
@@ -131,17 +127,9 @@ const AppRoutes = () => {
         {/* Build C1 — a edição/ajuste/conciliação da carteira acontece DENTRO de
           Minhas Contas/Carteira: o modal da carteira vive no Index (Página Inicial)
           e é acionado via prop ao voltar da rota. */}
-        <Route
-          path="/contas"
-          element={
-            <ContasPage
-              aoEditarCarteira={(carteira) => {
-                window.dispatchEvent(new CustomEvent('arkad:editar-carteira', { detail: carteira }))
-                navigate('/')
-              }}
-            />
-          }
-        />
+        {/* C1-parte 2 — a edição/ajuste/exclusão da carteira acontece DENTRO de
+            Minhas Contas/Carteira (modal próprio da tela). */}
+        <Route path="/contas" element={<ContasPage />} />
         <Route path="/cartoes" element={<CartoesPage />} />
         <Route
           path="/importar-fatura"
