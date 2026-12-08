@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase/client'
 
 const db = supabase as any
@@ -38,6 +39,9 @@ async function proximaOrdem(tabela: 'contas' | 'cartoes' | 'meios_pagamento', wo
   return maior + 1
 }
 
+/** Tabelas de destino que possuem a coluna updated_at (meios_pagamento não tem). */
+const TABELAS_COM_UPDATED_AT = new Set(['contas', 'cartoes'])
+
 /**
  * Persiste a nova posição: escreve `ordem` em cada registro da lista na ordem
  * informada (updates diretos, 1 por item, escopo por workspace). Ítens que não
@@ -48,10 +52,17 @@ async function persistirOrdem(
   workspaceId: string,
   idsEmOrdem: string[],
 ): Promise<void> {
+  // D2-parte 4a: meios_pagamento NÃO tem updated_at — enviar a coluna para ela
+  // fazia TODO update falhar silenciosamente (bug confirmado no banco vivo).
+  const enviarUpdatedAt = TABELAS_COM_UPDATED_AT.has(tabela)
   const updates = idsEmOrdem.map((id, indice) =>
     db
       .from(tabela)
-      .update({ ordem: indice + 1, updated_at: new Date().toISOString() })
+      .update(
+        enviarUpdatedAt
+          ? { ordem: indice + 1, updated_at: new Date().toISOString() }
+          : { ordem: indice + 1 },
+      )
       .eq('id', id)
       .eq('workspace_id', workspaceId),
   )
@@ -67,11 +78,13 @@ export async function garantirOrdemInicial(
   id: string,
 ): Promise<void> {
   const ordem = await proximaOrdem(tabela, workspaceId)
-  await db
+  const enviarUpdatedAt = TABELAS_COM_UPDATED_AT.has(tabela)
+  const { error } = await db
     .from(tabela)
-    .update({ ordem, updated_at: new Date().toISOString() })
+    .update(enviarUpdatedAt ? { ordem, updated_at: new Date().toISOString() } : { ordem })
     .eq('id', id)
     .eq('workspace_id', workspaceId)
+  if (error) throw error
 }
 
 type UseOrdenacaoMenuParams<T> = {
@@ -241,6 +254,8 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
       await onPersistido?.(ordemLocalRef.current.map((i) => i.id))
     } catch (err: any) {
       console.error('Falha ao salvar a nova ordem:', err?.message)
+      // D2-parte 4a: falha de persistência NUNCA é silenciosa para o usuário.
+      toast.error('Não foi possível salvar a nova ordem. Tente novamente.')
       setOrdemLocal(ordenarPorOrdem(lista))
     } finally {
       setSalvandoOrdem(false)
