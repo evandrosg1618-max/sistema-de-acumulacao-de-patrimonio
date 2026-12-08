@@ -43,6 +43,7 @@ import {
   Cartao,
   Categoria,
   Lancamento,
+  MeioPagamento,
   MeioPagamentoTipo,
   TipoLancamento,
   PeriodicidadeFixo,
@@ -51,13 +52,14 @@ import {
   SubtipoAjuste,
   EfeitoFatura,
 } from '@/types/sap'
-import { orcamentoService, faturaService, fixoService } from '@/services/sap'
+import { orcamentoService, faturaService, fixoService, meioPagamentoService } from '@/services/sap'
 import { ModalAvisoBloqueioFatura, InfoBloqueioFatura } from '@/components/ModalAvisoBloqueioFatura'
 import { useGlobalLoading } from '@/contexts/LoadingContext'
 import { cn } from '@/lib/utils'
 import { smFullDialog, useTecladoVirtualVisivel, rodapeAcoesAttr } from '@/lib/responsive'
 import { valorDeTextoMonetarioBR } from '@/lib/monetario'
 import { toast } from '@/hooks/use-toast'
+import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
 
 interface ModalLancamentoProps {
   open: boolean
@@ -130,7 +132,20 @@ interface ModalLancamentoProps {
    * não faz nada (compatível com todos os chamadores existentes).
    */
   onAbrirCentralAjustes?: () => void
+  /**
+   * C1-parte 3b — carteiras (meios_pagamento tipo DINHEIRO) listadas no grupo
+   * ESPÉCIE de "Pago com"/"Recebido em", com ícone/cor próprios (igual a Minhas
+   * Contas). Opcional: quando omitido, o modal carrega sozinho pela MESMA fonte
+   * do card "Carteira/Dinheiro em Espécie" (meioPagamentoService.
+   * listDinheiroComSaldo — apenas ativas; arquivadas NUNCA aparecem).
+   * modoCaptura permanece 100% intocado (não carrega e não lista carteiras).
+   */
+  carteiras?: MeioPagamento[]
 }
+
+// C1-parte 3b — identidade estável p/ o default da prop opcional (evita novo
+// array a cada render e re-execução em cascata dos efeitos que dependem dela).
+const CARTEIRAS_VAZIAS: MeioPagamento[] = []
 
 export function ModalLancamento({
   open,
@@ -155,6 +170,7 @@ export function ModalLancamento({
   modoCapturaMeioTipoGravado,
   contaPreSelecionadaId,
   onAbrirCentralAjustes,
+  carteiras,
 }: ModalLancamentoProps) {
   const { isProcessing } = useGlobalLoading()
   const [tipo, setTipo] = useState<TipoLancamento>(tipoPadrao)
@@ -170,6 +186,38 @@ export function ModalLancamento({
   // Seletor unificado "Pago com" (despesa) / "Recebido em" (receita)
   // Formato: "conta:<id>" | "cartao:<id>" | "dinheiro:principal"
   const [pagoComDestino, setPagoComDestino] = useState<string>('')
+
+  // C1-parte 3b — carteiras em espécie disponíveis no "Pago com"/"Recebido em".
+  // Prop opcional: sem ela, o modal carrega sozinho pela MESMA fonte do card
+  // "Carteira/Dinheiro em Espécie" (listDinheiroComSaldo, apenas ativas —
+  // arquivadas saem do dropdown). modoCaptura intocado: nunca lista carteiras.
+  const [carteirasInternas, setCarteirasInternas] = useState<MeioPagamento[]>([])
+  useEffect(() => {
+    if (!open || modoCaptura || !workspaceId || carteiras) {
+      setCarteirasInternas([])
+      return
+    }
+    let isCancelled = false
+    meioPagamentoService
+      .listDinheiroComSaldo(workspaceId, true)
+      .then((lista) => {
+        if (!isCancelled) setCarteirasInternas((lista || []) as MeioPagamento[])
+      })
+      .catch(() => {
+        // dropdown segue sem carteiras — não bloqueia o lançamento
+      })
+    return () => {
+      isCancelled = true
+    }
+  }, [open, modoCaptura, workspaceId, carteiras])
+  const carteirasLista = carteiras ?? carteirasInternas ?? CARTEIRAS_VAZIAS
+  const carteirasAtivas = React.useMemo(
+    () => carteirasLista.filter((c) => c.ativo !== false),
+    [carteirasLista],
+  )
+  // Chave primitiva (ids) — dep estável p/ o efeito de inicialização: quando a
+  // lista interna chega depois do open, o prefill de edição é reavaliado.
+  const idsCarteirasAtivas = carteirasAtivas.map((c) => c.id).join(',')
 
   // Para transferências:
   const [contaOrigemId, setContaOrigemId] = useState('')
@@ -385,7 +433,15 @@ export function ModalLancamento({
         const cOrigem = initialData.conta_origem_id || (contas.length > 0 ? contas[0].id : '')
         setPagoComDestino(`conta:${cOrigem}`)
       } else if (initialData.meio_pagamento_tipo === 'DINHEIRO') {
-        setPagoComDestino(guardModoCaptura('dinheiro:principal'))
+        // C1-parte 3b — edição: se o lançamento está vinculado a uma carteira
+        // (meio_pagamento_id), pré-seleciona `carteira:<id>`; dinheiro genérico
+        // (sem carteira) segue 'dinheiro:principal'. modoCaptura intocado.
+        const mpIdCarteira = (initialData as any).meio_pagamento_id as string | null | undefined
+        if (!modoCaptura && mpIdCarteira && carteirasAtivas.some((c) => c.id === mpIdCarteira)) {
+          setPagoComDestino(`carteira:${mpIdCarteira}`)
+        } else {
+          setPagoComDestino(guardModoCaptura('dinheiro:principal'))
+        }
       } else {
         setPagoComDestino(guardModoCaptura(getValorPadraoOrigem()))
       }
@@ -475,7 +531,15 @@ export function ModalLancamento({
       setFixoPeriodicidade('mensal')
     }
     setAvisoBloqueioPago(null)
-  }, [open, initialData, tipoPadrao, cartaoPadraoId, dataPadrao, contaPreSelecionadaId])
+  }, [
+    open,
+    initialData,
+    tipoPadrao,
+    cartaoPadraoId,
+    dataPadrao,
+    contaPreSelecionadaId,
+    idsCarteirasAtivas,
+  ])
 
   // Ajustar categoria/subcategoria ao mudar tipo
   useEffect(() => {
@@ -740,6 +804,8 @@ export function ModalLancamento({
     let meioFinal: MeioPagamentoTipo = 'CONTA'
     let resolvedContaOrigemId: string | null = null
     let resolvedCartaoId: string | null = null
+    // C1-parte 3b — carteira individual escolhida em "Pago com"/"Recebido em"
+    let meioPagamentoIdFinal: string | null = null
 
     // Validações de Modalidade da Saída e Impactos
     let valorProprioFinal: number = valorNumerico
@@ -773,8 +839,16 @@ export function ModalLancamento({
       } else if (pagoComDestino.startsWith('conta:')) {
         meioFinal = 'CONTA'
         resolvedContaOrigemId = pagoComDestino.replace('conta:', '')
-      } else if (pagoComDestino.startsWith('dinheiro:')) {
+      } else if (pagoComDestino.startsWith('carteira:')) {
+        // C1-parte 3b — carteira individual: meio DINHEIRO + meio_pagamento_id
+        // da carteira (o saldo derivado dela passa a refletir o lançamento).
         meioFinal = 'DINHEIRO'
+        meioPagamentoIdFinal = pagoComDestino.replace('carteira:', '')
+      } else if (pagoComDestino.startsWith('dinheiro:')) {
+        // Dinheiro genérico (sem carteira): meio_pagamento_id null — nunca
+        // entra no saldo de carteira nenhuma (regra INTOCÁVEL da B2.2b).
+        meioFinal = 'DINHEIRO'
+        meioPagamentoIdFinal = null
       }
     }
 
@@ -857,6 +931,9 @@ export function ModalLancamento({
         valor: valorNumerico,
         data,
         meio_pagamento_tipo: meioFinal,
+        // C1-parte 3b — vincula a carteira individual; null p/ os demais meios
+        // e p/ o dinheiro genérico
+        meio_pagamento_id: meioFinal === 'DINHEIRO' ? meioPagamentoIdFinal : null,
         conta_origem_id: resolvedContaOrigemId,
         conta_destino_id: tipo === 'transferencia' ? contaDestinoId || null : null,
         cartao_id: resolvedCartaoId,
@@ -1433,6 +1510,28 @@ export function ModalLancamento({
                             <span>Dinheiro em Espécie / Carteira</span>
                           </div>
                         </SelectItem>
+                        {/* C1-parte 3b — espelho das carteiras no "Recebido em" */}
+                        {carteirasAtivas.map((carteira) => (
+                          <SelectItem
+                            key={`carteira:${carteira.id}`}
+                            value={`carteira:${carteira.id}`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-4 h-4 rounded-full flex items-center justify-center text-white shrink-0"
+                                style={{ backgroundColor: carteira.cor || '#10B981' }}
+                              >
+                                {renderIconePorId(carteira.icone || 'wallet', 'w-2.5 h-2.5')}
+                              </span>
+                              <span>{carteira.nome}</span>
+                              {carteira.saldo_atual !== undefined && (
+                                <span className="text-slate-400 text-[11px]">
+                                  ({formatMoneyBRL(carteira.saldo_atual)})
+                                </span>
+                              )}
+                            </div>
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1515,6 +1614,30 @@ export function ModalLancamento({
                             <span>Dinheiro em Espécie / Carteira</span>
                           </div>
                         </SelectItem>
+                        {/* C1-parte 3b — carteiras individuais cadastradas em
+                            Minhas Contas, com ícone/cor próprios (mesmo visual do
+                            card). Arquivadas não aparecem (carteirasAtivas). */}
+                        {carteirasAtivas.map((carteira) => (
+                          <SelectItem
+                            key={`carteira:${carteira.id}`}
+                            value={`carteira:${carteira.id}`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-4 h-4 rounded-full flex items-center justify-center text-white shrink-0"
+                                style={{ backgroundColor: carteira.cor || '#10B981' }}
+                              >
+                                {renderIconePorId(carteira.icone || 'wallet', 'w-2.5 h-2.5')}
+                              </span>
+                              <span>{carteira.nome}</span>
+                              {carteira.saldo_atual !== undefined && (
+                                <span className="text-slate-400 text-[11px]">
+                                  ({formatMoneyBRL(carteira.saldo_atual)})
+                                </span>
+                              )}
+                            </div>
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>

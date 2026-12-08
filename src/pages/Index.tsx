@@ -2310,6 +2310,7 @@ export default function Index() {
         onOpenChange={setModalLancamentoOpen}
         onSave={handleSalvarLancamentoVisaoGeral}
         tipoPadrao={tipoLancamentoSelecionado}
+        carteiras={carteirasDinheiro}
         contas={contas}
         cartoes={cartoes}
         categorias={categorias}
@@ -2346,6 +2347,7 @@ export default function Index() {
         tipoPadrao="despesa"
         cartaoPadraoId={cartaoIdParaNovoLanc}
         dataPadrao={dataPadraoParaNovoLanc}
+        carteiras={carteirasDinheiro}
         contas={contas}
         cartoes={cartoes}
         categorias={categorias}
