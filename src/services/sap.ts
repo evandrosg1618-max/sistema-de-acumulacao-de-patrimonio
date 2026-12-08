@@ -594,6 +594,7 @@ export const fixoService = {
       subcategoria_id?: string | null
       observacao?: string | null
       pago_primeira?: boolean
+      meio_pagamento_id?: string | null
     },
     userId?: string,
   ): Promise<{
@@ -621,6 +622,8 @@ export const fixoService = {
       p_observacao: dados.observacao || null,
       p_pago_primeira: Boolean(dados.pago_primeira),
       p_user_id: userId || null,
+      // C1-parte 3c: carteira individual — só vale quando o meio for DINHEIRO
+      p_meio_pagamento_id: dados.meio_pagamento_id || null,
     })
 
     if (error) {
