@@ -83,6 +83,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Checkbox } from '@/components/ui/checkbox'
 import { somarTotaisFaturas } from '@/lib/totaisFaturasCompetencia'
 import { useOrdenacaoMenu, AlcaArraste } from '@/hooks/useOrdenacaoMenu'
+// D2-parte 3 — arraste pelo CARD INTEIRO da linha (propsLinhaArraste + data-ordem-id);
+// AlcaArraste segue apenas como INDICADOR visual do arraste.
 
 // P3/P2: filtro de classe (estrutura real, nunca texto da descrição) + ordem pela data ORIGINAL.
 // Aplicados sobre a coleção já unificada e pré-ordenada pelo service (padrão Data ↓).
@@ -1134,7 +1136,7 @@ export default function CartoesPage() {
 
   // Build D2 — ordenação manual dos cartões (arraste pelo sanduíche, salvamento
   // automático ao soltar). Escopo: workspace_id real (não o id do membership).
-  const ordenacaoCartoes = useOrdenacaoMenu<Cartao>({
+  const ordenacaoCartoes = useOrdenacaoMenu<any>({
     tabela: 'cartoes',
     workspaceId: wsId,
     lista: cartoes,
@@ -1656,8 +1658,7 @@ export default function CartoesPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {listaCartoesExibida.map((cartao, indiceCartao) => {
-                const alca = ordenacaoCartoes
+              {listaCartoesExibida.map((cartao: any) => {
                 const fatura = cartao.fatura_atual || 0
                 const resumo = resumosFatura[cartao.id]
                 const totalComp = cartao.total_comprometido || fatura
@@ -1704,24 +1705,21 @@ export default function CartoesPage() {
                 return (
                   <div key={cartao.id} id={`cartao-${cartao.id}`} className="transition">
                     <div
-                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition ${
+                      {...ordenacaoCartoes.propsLinhaArraste(cartao.id)}
+                      data-ordem-id={cartao.id}
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition group/linha-cartao motion-safe:cursor-grab motion-safe:active:cursor-grabbing ${
                         arquivado ? 'opacity-60' : ''
-                      }`}
+                      } ${
+                        ordenacaoCartoes.arrastandoId === cartao.id ? 'bg-slate-100 shadow-md' : ''
+                      } ${ordenacaoCartoes.salvandoOrdem ? 'pointer-events-none' : ''}`}
                     >
                       <div className="flex items-center gap-3">
                         <AlcaArraste
                           idItem={cartao.id}
-                          onComecar={() => alca.comecarArraste(cartao.id)}
-                          onMoverAte={() =>
-                            alca.moverAte(
-                              cartao.id,
-                              listaCartoesExibida[indiceCartao - 1]?.id || cartao.id,
-                            )
-                          }
-                          onFinalizar={alca.finalizarArraste}
-                          rotulo={`Reordenar cartão ${cartao.nome}`}
                           visivel={!arquivado}
                           ativo={ordenacaoCartoes.arrastandoId === cartao.id}
+                          rotulo={`Arraste para reordenar: ${cartao.nome}`}
+                          className="max-sm:opacity-100 sm:opacity-0 sm:group-hover/linha-cartao:opacity-100"
                         />
                         <div
                           className="w-11 h-8 rounded-md flex items-center justify-center text-white font-bold shrink-0 shadow-xs"

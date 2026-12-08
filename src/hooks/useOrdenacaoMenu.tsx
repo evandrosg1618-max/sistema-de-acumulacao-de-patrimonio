@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase/client'
 
 const db = supabase as any
@@ -82,10 +82,25 @@ type UseOrdenacaoMenuParams<T> = {
   onPersistido?: (idsEmOrdem: string[]) => void | Promise<void>
 }
 
+const LIMIAR_MOVIMENTO = 6 // px — abaixo disso é clique, não arraste (mouse)
+const ATRASO_SEGURAR_TOQUE = 280 // ms — no toque, "segurar e arrastar"
+const LIMIAR_CANCELAMENTO_TOQUE = 12 // px — movimento antes de armar = rolagem
+
+/** Elementos internos da linha que conservam seu próprio clique (não aramam arraste). */
+const SELETOR_INTERATIVO = 'button, a, input, select, textarea, label, [role="button"]'
+
 /**
- * Hook de reordenação por arraste com handle (sanduíche). O arraste só começa
- * quando o usuário segura o handle do item (mouse ou toque). Ao soltar, grava a
- * nova ordem automaticamente (sem botão salvar).
+ * D2-parte 3 — arraste estilo Organizze pelo CARD INTEIRO da linha (sem handle):
+ * - Desktop (mouse): pointerdown em qualquer lugar da linha arma a tentativa; o
+ *   arraste só ativa após ~6px de movimento (clique simples continua navegando).
+ *   Durante o arraste, a troca de posição acontece ao pairar sobre a LINHA de
+ *   destino inteira (elementFromPoint + atributo data-ordem-id na linha).
+ * - Toque: "segurar e arrastar" — o arraste arma após ~280ms parado; movimento
+ *   maior que ~12px antes disso é rolagem (cancela a tentativa). Depois de
+ *   armado, o touchmove recebe preventDefault e a página não rola.
+ * - O clique de navegação disparado logo após um arraste é suprimido (flag
+ *   "arrastou" consumida no click); o clique seguinte volta a navegar.
+ * A persistência (soltar → salvar) permanece por updates diretos por workspace.
  */
 export function useOrdenacaoMenu<T extends ItemComOrdem>({
   tabela,
@@ -100,6 +115,15 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   const ordemLocalRef = useRef(ordemLocal)
   ordemLocalRef.current = ordemLocal
 
+  // Estado da sessão de arraste em curso (refs: leitura estável nos handlers).
+  const idRef = useRef<string | null>(null)
+  const armadoRef = useRef(false) // arraste efetivamente ativo?
+  const inicioRef = useRef({ x: 0, y: 0 })
+  const ponteiroRef = useRef<number | null>(null)
+  const toqueRef = useRef(false)
+  const timerSegurarRef = useRef<number | null>(null)
+  const cliqueSuprimidoRef = useRef(false)
+
   // A lista externa (carregada do banco) alimenta a ordem local; a ordem manual
   // em curso (durante o arraste) não é sobrescrita.
   useEffect(() => {
@@ -109,23 +133,78 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listaAssinatura])
 
-  const comecarArraste = (id: string) => setArrastandoId(id)
-
-  // Soltar fora de outra alça (ou cancelamento do toque) também finaliza.
-  useEffect(() => {
-    if (!arrastandoId) return
-    const encerrar = () => finalizarArraste()
-    window.addEventListener('pointerup', encerrar)
-    window.addEventListener('pointercancel', encerrar)
-    return () => {
-      window.removeEventListener('pointerup', encerrar)
-      window.removeEventListener('pointercancel', encerrar)
+  const limparTimerSegurar = useCallback(() => {
+    if (timerSegurarRef.current != null) {
+      window.clearTimeout(timerSegurarRef.current)
+      timerSegurarRef.current = null
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [arrastandoId])
+  }, [])
 
-  const finalizarArraste = async () => {
-    const atual = ordemLocalRef.current
+  /** Mover o item `id` para a posição do item `idDestino` (reposiciona na lista). */
+  const moverAte = useCallback((id: string, idDestino: string) => {
+    setOrdemLocal((atual) => {
+      const origem = atual.findIndex((i) => i.id === id)
+      const destino = atual.findIndex((i) => i.id === idDestino)
+      if (origem < 0 || destino < 0 || origem === destino) return atual
+      const copia = [...atual]
+      const [item] = copia.splice(origem, 1)
+      copia.splice(destino, 0, item)
+      return copia
+    })
+  }, [])
+
+  /** Linha sob o ponto informado (as linhas carregam data-ordem-id). */
+  const linhaNoPonto = useCallback((x: number, y: number): string | null => {
+    const alvo = document.elementFromPoint(x, y) as HTMLElement | null
+    const linha = alvo?.closest('[data-ordem-id]') as HTMLElement | null
+    return linha?.dataset.ordemId ?? null
+  }, [])
+
+  const armarArraste = useCallback(() => {
+    if (armadoRef.current || idRef.current == null) return
+    armadoRef.current = true
+    // Após um arraste, o clique sintetizado sobre a linha é suprimido uma vez.
+    cliqueSuprimidoRef.current = true
+    setArrastandoId(idRef.current)
+  }, [])
+
+  const cancelarTentativa = useCallback(() => {
+    limparTimerSegurar()
+    idRef.current = null
+    armadoRef.current = false
+    ponteiroRef.current = null
+    setArrastandoId(null)
+  }, [limparTimerSegurar])
+
+  const comecarTentativaArraste = useCallback(
+    (id: string, ev: React.PointerEvent) => {
+      if (ev.button != null && ev.button !== 0) return // só botão principal
+      // Um gesto novo começa: o clique anterior (de um arraste antigo) já passou.
+      cliqueSuprimidoRef.current = false
+      idRef.current = id
+      armadoRef.current = false
+      toqueRef.current = ev.pointerType !== 'mouse'
+      ponteiroRef.current = ev.pointerId
+      inicioRef.current = { x: ev.clientX, y: ev.clientY }
+      limparTimerSegurar()
+      if (toqueRef.current) {
+        // Toque: "segurar e arrastar" — sem segurar, o gesto é rolagem/clique.
+        timerSegurarRef.current = window.setTimeout(() => {
+          timerSegurarRef.current = null
+          armarArraste()
+        }, ATRASO_SEGURAR_TOQUE)
+      }
+    },
+    [armarArraste, limparTimerSegurar],
+  )
+
+  const finalizarArraste = useCallback(async () => {
+    limparTimerSegurar()
+    const armado = armadoRef.current
+    idRef.current = null
+    armadoRef.current = false
+    ponteiroRef.current = null
+    if (!armado) return
     setArrastandoId(null)
     if (!workspaceId) return
     setSalvandoOrdem(true)
@@ -133,85 +212,142 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
       await persistirOrdem(
         tabela,
         workspaceId,
-        atual.map((i) => i.id),
+        ordemLocalRef.current.map((i) => i.id),
       )
-      await onPersistido?.(atual.map((i) => i.id))
+      await onPersistido?.(ordemLocalRef.current.map((i) => i.id))
     } catch (err: any) {
       console.error('Falha ao salvar a nova ordem:', err?.message)
       setOrdemLocal(lista)
     } finally {
       setSalvandoOrdem(false)
     }
-  }
+    // Evita recriar os listeners de janela a cada mudança de lista/props.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [limparTimerSegurar, tabela, workspaceId, onPersistido, lista])
 
-  /** Mover o item `id` para a posição do item `idRef` (troca de posição). */
-  const moverAte = (id: string, idRef: string) => {
-    setOrdemLocal((atual) => {
-      const origem = atual.findIndex((i) => i.id === id)
-      const destino = atual.findIndex((i) => i.id === idRef)
-      if (origem < 0 || destino < 0 || origem === destino) return atual
-      const copia = [...atual]
-      const [item] = copia.splice(origem, 1)
-      copia.splice(destino, 0, item)
-      return copia
-    })
-  }
+  // Um único listener de window cobre o movimento do ponteiro: arma o arraste
+  // (mouse: após o limiar; toque: já armado pelo "segurar") e, com o arraste
+  // ativo, troca a posição ao pairar sobre a LINHA de destino inteira.
+  useEffect(() => {
+    const aoMoverPonteiro = (ev: PointerEvent) => {
+      if (idRef.current == null || ponteiroRef.current !== ev.pointerId) return
+      const dx = ev.clientX - inicioRef.current.x
+      const dy = ev.clientY - inicioRef.current.y
+      const distancia = Math.hypot(dx, dy)
+      if (!armadoRef.current) {
+        if (toqueRef.current) {
+          // Toque: movimento antes de armar é rolagem — cancela a tentativa
+          // (NÃO preventDefault: a página precisa rolar normalmente).
+          if (distancia > LIMIAR_CANCELAMENTO_TOQUE) cancelarTentativa()
+          return
+        }
+        if (distancia < LIMIAR_MOVIMENTO) return
+        armarArraste()
+      }
+      if (ev.cancelable) ev.preventDefault() // nada rola durante o arraste
+      const idDestino = linhaNoPonto(ev.clientX, ev.clientY)
+      if (idDestino && idRef.current) moverAte(idRef.current, idDestino)
+    }
+    window.addEventListener('pointermove', aoMoverPonteiro, { passive: false })
+    return () => window.removeEventListener('pointermove', aoMoverPonteiro)
+  }, [armarArraste, cancelarTentativa, linhaNoPonto, moverAte])
+
+  // Toque: preventDefault no touchmove enquanto o arraste está ativo — o
+  // pointermove sozinho não controla a rolagem. Fora do arraste, o toque rola.
+  useEffect(() => {
+    const aoMoverToque = (ev: TouchEvent) => {
+      if (armadoRef.current && toqueRef.current && ev.cancelable) ev.preventDefault()
+    }
+    window.addEventListener('touchmove', aoMoverToque, { passive: false })
+    return () => window.removeEventListener('touchmove', aoMoverToque)
+  }, [])
+
+  // Soltar (ou cancelar) encerra a sessão: pointerup persiste; pointercancel
+  // apenas descarta.
+  useEffect(() => {
+    const aoSoltar = (ev: PointerEvent) => {
+      if (ponteiroRef.current !== ev.pointerId) return
+      if (ev.type === 'pointercancel') {
+        cancelarTentativa()
+        return
+      }
+      finalizarArraste()
+    }
+    window.addEventListener('pointerup', aoSoltar)
+    window.addEventListener('pointercancel', aoSoltar)
+    return () => {
+      window.removeEventListener('pointerup', aoSoltar)
+      window.removeEventListener('pointercancel', aoSoltar)
+    }
+  }, [cancelarTentativa, finalizarArraste])
+
+  const consumirCliqueSuprimido = useCallback(() => {
+    const suprimido = cliqueSuprimidoRef.current
+    cliqueSuprimidoRef.current = false
+    return suprimido
+  }, [])
+
+  const iniciarArrasteLinha = useCallback(
+    (id: string, ev: React.PointerEvent) => {
+      // Botões/links/inputs DENTRO da linha conservam o clique próprio: o arraste
+      // parte de qualquer outra área do card inteiro.
+      const alvo = ev.target as HTMLElement | null
+      if (alvo?.closest(SELETOR_INTERATIVO)) return
+      comecarTentativaArraste(id, ev)
+    },
+    [comecarTentativaArraste],
+  )
 
   return {
     listaExibida: ordenarPorOrdem(ordemLocal.length > 0 ? ordemLocal : lista),
     arrastandoId,
     salvandoOrdem,
-    comecarArraste,
+    // Nomes legados (alça) mantidos por compatibilidade de chamadas existentes.
+    comecarArraste: iniciarArrasteLinha,
     moverAte,
     finalizarArraste,
-    garantirOrdemInicial: (id: string) =>
-      workspaceId ? garantirOrdemInicial(tabela, workspaceId, id) : Promise.resolve(),
+    consumirCliqueSuprimido,
+    /**
+     * Props prontas para a LINHA INTEIRA (estilo Organizze): pointerdown arma a
+     * tentativa de arraste em qualquer área do card; o clique de navegação da
+     * linha continua funcionando (só é suprimido no gesto que arrastou).
+     */
+    propsLinhaArraste: (id: string) => ({
+      onPointerDown: (ev: React.PointerEvent) => iniciarArrasteLinha(id, ev),
+      onClickCapture: (ev: React.MouseEvent) => {
+        if (consumirCliqueSuprimido()) {
+          ev.preventDefault()
+          ev.stopPropagation()
+        }
+      },
+    }),
   }
 }
 
 /**
- * Ícone sanduíche (grip) que aparece ao pairar/servir de handle no mobile.
- * Encapsula o comportamento de arraste (pointer events + teclado acessível).
+ * Ícone sanduíche (grip) que aparece ao pairar — INDICADOR visual do arraste
+ * (o arraste em si parte da linha inteira, via propsLinhaArraste). Sem
+ * comportamento próprio: span não interativo para não roubar o clique da linha.
  */
 export function AlcaArraste({
   idItem,
-  onComecar,
-  onMoverAte,
-  onFinalizar,
-  rotulo,
   visivel,
   ativo,
+  rotulo,
 }: {
   idItem: string
-  onComecar: () => void
-  onMoverAte: () => void
-  onFinalizar: () => void
-  rotulo: string
-  visivel: boolean
-  ativo: boolean
+  visivel?: boolean
+  ativo?: boolean
+  rotulo?: string
 }) {
   return (
-    <button
-      type="button"
+    <span
       data-alca-ordem={idItem}
-      aria-label={rotulo}
+      aria-hidden="true"
       title={rotulo}
-      className={`shrink-0 cursor-grab touch-none text-slate-400 hover:text-slate-700 transition-opacity rounded p-0.5 focus-visible:outline-2 focus-visible:outline-emerald-500 ${
+      className={`shrink-0 text-slate-400 transition-opacity select-none ${
         ativo ? 'opacity-100 text-emerald-600' : visivel ? 'opacity-100' : 'opacity-0'
       }`}
-      onPointerDown={(e) => {
-        // Em toque, o navegador captura o pointer para o alvo inicial; liberar a
-        // captura permite o pointerenter nas alças seguintes (arraste mobile).
-        try {
-          ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
-        } catch {
-          /* sem captura ativa — segue */
-        }
-        e.preventDefault()
-        onComecar()
-      }}
-      onPointerEnter={onMoverAte}
-      onPointerUp={onFinalizar}
     >
       <svg viewBox="0 0 20 20" className="w-4 h-4 fill-current" aria-hidden="true">
         <circle cx="7" cy="4" r="1.6" />
@@ -221,6 +357,6 @@ export function AlcaArraste({
         <circle cx="7" cy="16" r="1.6" />
         <circle cx="13" cy="16" r="1.6" />
       </svg>
-    </button>
+    </span>
   )
 }

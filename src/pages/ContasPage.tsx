@@ -627,32 +627,30 @@ export default function ContasPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {ordenacaoCarteiras.listaExibida.map((carteira, indiceCarteira) => {
-                const alca = ordenacaoCarteiras
+              {ordenacaoCarteiras.listaExibida.map((carteira: any) => {
                 const saldo = carteira.saldo_atual || 0
                 const isNegativo = saldo < 0
                 const arquivada = carteira.ativo === false
                 return (
                   <div
                     key={carteira.id}
-                    className={`p-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition ${
+                    {...ordenacaoCarteiras.propsLinhaArraste(carteira.id)}
+                    data-ordem-id={carteira.id}
+                    className={`p-4 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition group/linha-carteira motion-safe:cursor-grab motion-safe:active:cursor-grabbing ${
                       arquivada ? 'opacity-60' : ''
-                    }`}
+                    } ${
+                      ordenacaoCarteiras.arrastandoId === carteira.id
+                        ? 'bg-slate-100 shadow-md'
+                        : ''
+                    } ${ordenacaoCarteiras.salvandoOrdem ? 'pointer-events-none' : ''}`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <AlcaArraste
                         idItem={carteira.id}
-                        onComecar={() => alca.comecarArraste(carteira.id)}
-                        onMoverAte={() =>
-                          alca.moverAte(
-                            carteira.id,
-                            ordenacaoCarteiras.listaExibida[indiceCarteira - 1]?.id || carteira.id,
-                          )
-                        }
-                        onFinalizar={alca.finalizarArraste}
-                        rotulo={`Reordenar carteira ${carteira.nome}`}
                         visivel={!arquivada}
                         ativo={ordenacaoCarteiras.arrastandoId === carteira.id}
+                        rotulo={`Arraste para reordenar: ${carteira.nome}`}
+                        className="max-sm:opacity-100 sm:opacity-0 sm:group-hover/linha-carteira:opacity-100"
                       />
                       {/* Padrão da B2 — fallback wallet/verde p/ carteiras antigas */}
                       <div
@@ -785,8 +783,7 @@ export default function ContasPage() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {ordenacaoContas.listaExibida.map((conta, indiceConta) => {
-                const alca = ordenacaoContas
+              {ordenacaoContas.listaExibida.map((conta: any) => {
                 const tipoObj = TIPOS_CONTA.find((t) => t.value === conta.tipo)
                 const IconComponent = tipoObj?.icon || Wallet
                 const isNegativo = (conta.saldo_atual || 0) < 0
@@ -795,24 +792,21 @@ export default function ContasPage() {
                 return (
                   <div
                     key={conta.id}
-                    className={`p-4 flex max-sm:flex-col max-sm:items-start sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition ${
+                    {...ordenacaoContas.propsLinhaArraste(conta.id)}
+                    data-ordem-id={conta.id}
+                    className={`p-4 flex max-sm:flex-col max-sm:items-start sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition group/linha-conta motion-safe:cursor-grab motion-safe:active:cursor-grabbing ${
                       arquivada ? 'opacity-60' : ''
-                    }`}
+                    } ${
+                      ordenacaoContas.arrastandoId === conta.id ? 'bg-slate-100 shadow-md' : ''
+                    } ${ordenacaoContas.salvandoOrdem ? 'pointer-events-none' : ''}`}
                   >
                     <div className="flex items-center gap-3">
                       <AlcaArraste
                         idItem={conta.id}
-                        onComecar={() => alca.comecarArraste(conta.id)}
-                        onMoverAte={() =>
-                          alca.moverAte(
-                            conta.id,
-                            ordenacaoContas.listaExibida[indiceConta - 1]?.id || conta.id,
-                          )
-                        }
-                        onFinalizar={alca.finalizarArraste}
-                        rotulo={`Reordenar conta ${conta.nome}`}
                         visivel={!arquivada}
                         ativo={ordenacaoContas.arrastandoId === conta.id}
+                        rotulo={`Arraste para reordenar: ${conta.nome}`}
+                        className="max-sm:opacity-100 sm:opacity-0 sm:group-hover/linha-conta:opacity-100"
                       />
                       <div
                         className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold shrink-0 shadow-xs"
