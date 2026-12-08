@@ -902,7 +902,8 @@ export default function Index() {
                 conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
                 cartao_id: dadosEdicaoPendentes?.cartao_id,
                 pago_primeira: Boolean(
-                  dadosEdicaoPendentes?.pago ?? dadosEdicaoPendentes?.status_pagamento === 'pago',
+                  dadosEdicaoPendentes?.fixo?.pago_primeira ??
+                  dadosEdicaoPendentes?.status_pagamento === 'pago',
                 ),
               },
               user?.id,
