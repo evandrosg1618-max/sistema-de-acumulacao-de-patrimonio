@@ -1052,6 +1052,8 @@ export default function CartoesPage() {
               quantidade_total: dadosEdicaoPendentes?.fixo?.quantidade_total,
               periodicidade: dadosEdicaoPendentes?.fixo?.periodicidade,
               meio_pagamento_tipo: dadosEdicaoPendentes?.meio_pagamento_tipo,
+              // C1-parte 3c — carteira da série fixa (DINHEIRO + meio_pagamento_id)
+              meio_pagamento_id: dadosEdicaoPendentes?.meio_pagamento_id ?? null,
               conta_origem_id: dadosEdicaoPendentes?.conta_origem_id,
               conta_destino_id: dadosEdicaoPendentes?.conta_destino_id,
               cartao_id: dadosEdicaoPendentes?.cartao_id,

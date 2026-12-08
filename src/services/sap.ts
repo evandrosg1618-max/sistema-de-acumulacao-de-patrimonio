@@ -863,6 +863,7 @@ export const fixoService = {
       conta_destino_id?: string | null
       cartao_id?: string | null
       pago_primeira?: boolean
+      meio_pagamento_id?: string | null
     },
     userId?: string,
   ) {
@@ -4130,6 +4131,7 @@ export const lancamentoService = {
       conta_destino_id?: string | null
       cartao_id?: string | null
       pago_primeira?: boolean
+      meio_pagamento_id?: string | null
     },
     userId?: string,
   ): Promise<{
@@ -4162,6 +4164,7 @@ export const lancamentoService = {
       p_nova_conta_origem_id: novosDados.conta_origem_id || null,
       p_nova_conta_destino_id: novosDados.conta_destino_id || null,
       p_novo_cartao_id: novosDados.cartao_id || null,
+      p_meio_pagamento_id: novosDados.meio_pagamento_id || null,
       p_pago_primeira: Boolean(novosDados.pago_primeira),
       p_user_id: userId || null,
     })
@@ -4583,6 +4586,8 @@ export const lancamentoService = {
           subcategoria_id: dados.subcategoria_id || null,
           observacao: dados.observacao || null,
           pago_primeira: Boolean(dados.fixo.pago_primeira),
+          // C1-parte 3c: carteira individual da série fixa (só vale c/ DINHEIRO)
+          meio_pagamento_id: dados.meio_pagamento_id || null,
         },
         userId || dados.created_by,
       )

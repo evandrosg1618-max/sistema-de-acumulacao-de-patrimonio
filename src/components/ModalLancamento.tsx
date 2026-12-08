@@ -184,7 +184,10 @@ export function ModalLancamento({
   const [erroValorProprio, setErroValorProprio] = useState<string | null>(null)
 
   // Seletor unificado "Pago com" (despesa) / "Recebido em" (receita)
-  // Formato: "conta:<id>" | "cartao:<id>" | "dinheiro:principal"
+  // Formato: "conta:<id>" | "cartao:<id>" | "carteira:<id>" | "dinheiro:principal"
+  // (3c: 'dinheiro:principal' NÃO é mais item do dropdown — só valor interno
+  // legado/fallback quando não há conta nem cartão; o grupo ESPÉCIE lista
+  // exclusivamente as carteiras cadastradas.)
   const [pagoComDestino, setPagoComDestino] = useState<string>('')
 
   // C1-parte 3b — carteiras em espécie disponíveis no "Pago com"/"Recebido em".
@@ -1504,12 +1507,10 @@ export function ModalLancamento({
                             </div>
                           </SelectItem>
                         ))}
-                        <SelectItem value="dinheiro:principal">
-                          <div className="flex items-center gap-2">
-                            <Banknote className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>Dinheiro em Espécie / Carteira</span>
-                          </div>
-                        </SelectItem>
+                        {/* C1-parte 3c — grupo ESPÉCIE mostra SOMENTE as carteiras
+                            cadastradas; o dinheiro genérico ('dinheiro:principal')
+                            deixa de ser item selecionável. Prefill legado tratado
+                            no efeito de inicialização (linha ~435). */}
                         {/* C1-parte 3b — espelho das carteiras no "Recebido em" */}
                         {carteirasAtivas.map((carteira) => (
                           <SelectItem
@@ -1608,12 +1609,10 @@ export function ModalLancamento({
                         <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">
                           Espécie
                         </div>
-                        <SelectItem value="dinheiro:principal">
-                          <div className="flex items-center gap-2">
-                            <Banknote className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>Dinheiro em Espécie / Carteira</span>
-                          </div>
-                        </SelectItem>
+                        {/* C1-parte 3c — grupo ESPÉCIE mostra SOMENTE as carteiras
+                            cadastradas; o dinheiro genérico ('dinheiro:principal')
+                            deixa de ser item selecionável. Prefill legado tratado
+                            no efeito de inicialização (linha ~435). */}
                         {/* C1-parte 3b — carteiras individuais cadastradas em
                             Minhas Contas, com ícone/cor próprios (mesmo visual do
                             card). Arquivadas não aparecem (carteirasAtivas). */}
