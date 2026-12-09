@@ -127,6 +127,10 @@ export default function LancamentosPage() {
   const [filtroSubcategoria, setFiltroSubcategoria] = useState<string>('todas')
   const [filtroRegime, setFiltroRegime] = useState<string>('todos')
   const [filtroStatus, setFiltroStatus] = useState<string>('todos')
+  // D3-parte 3 — filtros booleanos "Afeta Resultado" / "Afeta Orçamento"
+  // ('todos' = sem restrição; 'sim'/'nao' → .eq no banco, combinando com os demais filtros — E, não OU)
+  const [filtroAfetaResultado, setFiltroAfetaResultado] = useState<'todos' | 'sim' | 'nao'>('todos')
+  const [filtroAfetaOrcamento, setFiltroAfetaOrcamento] = useState<'todos' | 'sim' | 'nao'>('todos')
   const [busca, setBusca] = useState('')
   const [mostrarBusca, setMostrarBusca] = useState(false)
   // Ordenação da listagem: 'desc' = do mais recente para o mais antigo (padrão), 'asc' = do mais antigo para o mais recente
@@ -317,6 +321,11 @@ export default function LancamentosPage() {
         meioPagamentoId: filtroCarteiraOrigem !== 'todas' ? filtroCarteiraOrigem : undefined,
         categoriaId: filtroCategoria,
         statusPagamento: filtroStatus,
+        // D3-parte 3 — booleanos: envia apenas quando o filtro está ativo (não-'todos')
+        afetaResultado:
+          filtroAfetaResultado === 'todos' ? undefined : filtroAfetaResultado === 'sim',
+        afetaOrcamento:
+          filtroAfetaOrcamento === 'todos' ? undefined : filtroAfetaOrcamento === 'sim',
       }
 
       // Passo 3 (testes 30–31): filtros de período devem filtrar SEMPRE pela DATA DO LANÇAMENTO
@@ -390,6 +399,8 @@ export default function LancamentosPage() {
     filtroCarteiraOrigem,
     filtroCategoria,
     filtroStatus,
+    filtroAfetaResultado,
+    filtroAfetaOrcamento,
   ])
 
   // Item 3 (Build 1): carrega a escolha persistida de contas exibidas (por usuário/workspace)
@@ -2144,6 +2155,64 @@ export default function LancamentosPage() {
           </Select>
         </div>
 
+        {/* D3-parte 3: Filtro Afeta Resultado — 'todos' = sem restrição; Sim/Não = .eq no banco */}
+        <div className="shrink-0">
+          <Select
+            value={filtroAfetaResultado}
+            onValueChange={(val) => setFiltroAfetaResultado(val as 'todos' | 'sim' | 'nao')}
+          >
+            <SelectTrigger
+              className={`h-8 text-xs rounded-xl px-2.5 whitespace-nowrap shadow-none font-medium ${
+                filtroAfetaResultado !== 'todos'
+                  ? 'bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100'
+                  : 'bg-white/70 hover:bg-white border-none text-neutral-700'
+              }`}
+            >
+              <span>
+                {filtroAfetaResultado === 'sim'
+                  ? 'Afeta Resultado: Sim'
+                  : filtroAfetaResultado === 'nao'
+                    ? 'Afeta Resultado: Não'
+                    : 'Afeta Resultado'}
+              </span>
+            </SelectTrigger>
+            <SelectContent className="bg-white text-slate-900 border-slate-200">
+              <SelectItem value="todos">Todos</SelectItem>
+              <SelectItem value="sim">Sim</SelectItem>
+              <SelectItem value="nao">Não</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* D3-parte 3: Filtro Afeta Orçamento — 'todos' = sem restrição; Sim/Não = .eq no banco */}
+        <div className="shrink-0">
+          <Select
+            value={filtroAfetaOrcamento}
+            onValueChange={(val) => setFiltroAfetaOrcamento(val as 'todos' | 'sim' | 'nao')}
+          >
+            <SelectTrigger
+              className={`h-8 text-xs rounded-xl px-2.5 whitespace-nowrap shadow-none font-medium ${
+                filtroAfetaOrcamento !== 'todos'
+                  ? 'bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100'
+                  : 'bg-white/70 hover:bg-white border-none text-neutral-700'
+              }`}
+            >
+              <span>
+                {filtroAfetaOrcamento === 'sim'
+                  ? 'Afeta Orçamento: Sim'
+                  : filtroAfetaOrcamento === 'nao'
+                    ? 'Afeta Orçamento: Não'
+                    : 'Afeta Orçamento'}
+              </span>
+            </SelectTrigger>
+            <SelectContent className="bg-white text-slate-900 border-slate-200">
+              <SelectItem value="todos">Todos</SelectItem>
+              <SelectItem value="sim">Sim</SelectItem>
+              <SelectItem value="nao">Não</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
         {/* Campo de Busca na mesma linha horizontal */}
         <div className="shrink-0 ml-auto flex items-center max-w-full min-w-0">
           {mostrarBusca ? (
@@ -2210,6 +2279,56 @@ export default function LancamentosPage() {
           Resultado {formatMoneyBRL(somaResultadoFiltrado)}
         </span>
       </div>
+
+      {/* D3-parte 3 — CHIPS dos filtros booleanos ativos (removíveis pelo X, como os demais filtros).
+          Não existe um chip "padrão" para os outros filtros: os selects mostram o estado no trigger.
+          Aqui o chip só aparece quando o filtro NÃO está em 'todos'. */}
+      {(filtroAfetaResultado !== 'todos' || filtroAfetaOrcamento !== 'todos') && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filtroAfetaResultado !== 'todos' && (
+            <Badge
+              variant="outline"
+              className="bg-violet-50 text-violet-800 border-violet-200 text-[11px] font-semibold pl-2.5 pr-1 py-0.5 rounded-full inline-flex items-center gap-1"
+            >
+              Afeta Resultado: {filtroAfetaResultado === 'sim' ? 'Sim' : 'Não'}
+              <button
+                type="button"
+                onClick={() => setFiltroAfetaResultado('todos')}
+                aria-label="Remover filtro Afeta Resultado"
+                className="rounded-full p-0.5 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </Badge>
+          )}
+          {filtroAfetaOrcamento !== 'todos' && (
+            <Badge
+              variant="outline"
+              className="bg-violet-50 text-violet-800 border-violet-200 text-[11px] font-semibold pl-2.5 pr-1 py-0.5 rounded-full inline-flex items-center gap-1"
+            >
+              Afeta Orçamento: {filtroAfetaOrcamento === 'sim' ? 'Sim' : 'Não'}
+              <button
+                type="button"
+                onClick={() => setFiltroAfetaOrcamento('todos')}
+                aria-label="Remover filtro Afeta Orçamento"
+                className="rounded-full p-0.5 hover:bg-violet-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </Badge>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setFiltroAfetaResultado('todos')
+              setFiltroAfetaOrcamento('todos')
+            }}
+            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-2"
+          >
+            Limpar
+          </button>
+        </div>
+      )}
 
       {/* 1.7 LISTAGEM DE LANÇAMENTOS COM CABEÇALHO E ORDENAÇÃO (Setas pra cima e pra baixo) */}
       <div className="space-y-4">

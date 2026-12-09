@@ -3093,6 +3093,8 @@ export const lancamentoService = {
       categoriaId?: string
       statusPagamento?: string
       meioPagamentoId?: string
+      afetaResultado?: boolean | null
+      afetaOrcamento?: boolean | null
       conciliado?: boolean | null
       busca?: string
     } = {},
@@ -3151,6 +3153,15 @@ export const lancamentoService = {
     // restringe ao meio_pagamento_id, sem tocar no comportamento de contaId/cartaoId.
     if (filtros.meioPagamentoId) {
       query = query.eq('meio_pagamento_id', filtros.meioPagamentoId)
+    }
+    // D3-parte 3 — filtros "Afeta Resultado" / "Afeta Orçamento": .eq aplicado APENAS
+    // quando o filtro não está em 'todos' (undefined/null = sem restrição), combinando
+    // com os demais filtros existentes (E, não OU).
+    if (filtros.afetaResultado !== undefined && filtros.afetaResultado !== null) {
+      query = query.eq('afeta_resultado', filtros.afetaResultado)
+    }
+    if (filtros.afetaOrcamento !== undefined && filtros.afetaOrcamento !== null) {
+      query = query.eq('afeta_orcamento', filtros.afetaOrcamento)
     }
     if (filtros.categoriaId && filtros.categoriaId !== 'todas') {
       query = query.eq('categoria_id', filtros.categoriaId)
