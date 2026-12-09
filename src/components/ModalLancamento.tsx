@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectLabel,
   SelectTrigger,
@@ -2048,15 +2049,17 @@ export function ModalLancamento({
                           </SelectItem>
                         ))}
                         {carteirasAtivas.length > 0 && (
-                          <SelectLabel className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                            Carteiras
-                          </SelectLabel>
+                          <SelectGroup>
+                            <SelectLabel className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              Carteiras
+                            </SelectLabel>
+                            {carteirasAtivas.map((w) => (
+                              <SelectItem key={w.id} value={`carteira:${w.id}`}>
+                                {w.nome} ({formatMoneyBRL(Number((w as any).saldo_atual || 0))})
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
                         )}
-                        {carteirasAtivas.map((w) => (
-                          <SelectItem key={w.id} value={`carteira:${w.id}`}>
-                            {w.nome} ({formatMoneyBRL(Number((w as any).saldo_atual || 0))})
-                          </SelectItem>
-                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -2078,17 +2081,19 @@ export function ModalLancamento({
                             </SelectItem>
                           ))}
                         {carteirasAtivas.length > 0 && (
-                          <SelectLabel className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                            Carteiras
-                          </SelectLabel>
+                          <SelectGroup>
+                            <SelectLabel className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              Carteiras
+                            </SelectLabel>
+                            {carteirasAtivas
+                              .filter((w) => `carteira:${w.id}` !== contaOrigemId)
+                              .map((w) => (
+                                <SelectItem key={w.id} value={`carteira:${w.id}`}>
+                                  {w.nome} ({formatMoneyBRL(Number((w as any).saldo_atual || 0))})
+                                </SelectItem>
+                              ))}
+                          </SelectGroup>
                         )}
-                        {carteirasAtivas
-                          .filter((w) => `carteira:${w.id}` !== contaOrigemId)
-                          .map((w) => (
-                            <SelectItem key={w.id} value={`carteira:${w.id}`}>
-                              {w.nome} ({formatMoneyBRL(Number((w as any).saldo_atual || 0))})
-                            </SelectItem>
-                          ))}
                       </SelectContent>
                     </Select>
                   </div>
