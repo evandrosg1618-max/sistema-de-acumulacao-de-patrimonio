@@ -1031,6 +1031,10 @@ export function ModalLancamento({
         subtipo_ajuste: tipo === 'ajuste' ? subtipoAjuste : null,
         efeito_fatura: tipo === 'ajuste' ? efeitoFatura : null,
         // Build 5: parâmetros para lançamento fixo
+        // D3-parte 2b — fixo de TRANSFERÊNCIA repassa os slots carteira das
+        // pontas (convenção da RPC criar_serie_fixa_rpc: mista = única carteira
+        // em meio_pagamento_id — origem OU destino; dupla carteira↔carteira =
+        // origem em meio_pagamento_id + destino em meio_pagamento_destino_id).
         fixo:
           modoRepeticao === 'fixo'
             ? {
@@ -1038,6 +1042,16 @@ export function ModalLancamento({
                 periodicidade: fixoPeriodicidade,
                 quantidade_total: fixoPrazo === 'determinado' ? fixoOcorrencias : null,
                 pago_primeira: meioFinal !== 'CARTAO' && pago,
+                meio_pagamento_id:
+                  tipo === 'transferencia'
+                    ? transfOrigemCarteiraId || transfDestinoCarteiraId || null
+                    : meioFinal === 'DINHEIRO'
+                      ? meioPagamentoIdFinal
+                      : null,
+                meio_pagamento_destino_id:
+                  tipo === 'transferencia' && transfOrigemCarteiraId && transfDestinoCarteiraId
+                    ? transfDestinoCarteiraId
+                    : null,
               }
             : null,
       }
@@ -2050,15 +2064,10 @@ export function ModalLancamento({
                         </SelectContent>
                       </Select>
 
-                      {/* BLOCO 5 (Teste 9): Alerta vermelho quando regime === 'parcelado' E meio de pagamento !== cartão */}
-                      {pagoComDestino && !pagoComDestino.startsWith('cartao:') && (
-                        <div className="p-3 bg-red-50 border border-red-300 rounded-lg text-red-700 text-xs font-medium leading-relaxed">
-                          A função de parcelamento em conta movimento não está ativa por implicações
-                          em "Orçamento" - Mude para Lançamento Fixo Determinado, no campo valor*
-                          informe o valor da parcela (valor total divido pela quantidade) e em
-                          quantidade de ocorrencias* informe a quantidade de parcelas
-                        </div>
-                      )}
+                      {/* D3-parte 2b — parcelado agora vale também em CONTA e
+                          carteira (DINHEIRO): a 1ª parcela nasce conforme o toggle
+                          "Lançamento pago" e as demais pendentes; em carteira o
+                          saldo é derivado dos lançamentos (sem mov. de conta). */}
                     </div>
                   )}
                 </div>

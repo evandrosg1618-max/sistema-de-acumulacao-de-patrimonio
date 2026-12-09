@@ -596,6 +596,9 @@ export const fixoService = {
       observacao?: string | null
       pago_primeira?: boolean
       meio_pagamento_id?: string | null
+      // D3-parte 2b — slot carteira da ponta DESTINO de transferência fixa
+      // (dupla carteira↔carteira; mista usa só meio_pagamento_id)
+      meio_pagamento_destino_id?: string | null
     },
     userId?: string,
   ): Promise<{
@@ -625,6 +628,9 @@ export const fixoService = {
       p_user_id: userId || null,
       // C1-parte 3c: carteira individual — só vale quando o meio for DINHEIRO
       p_meio_pagamento_id: dados.meio_pagamento_id || null,
+      // D3-parte 2b: slot carteira da ponta DESTINO de transferência fixa
+      // (dupla carteira↔carteira; convenção da RPC de edição)
+      p_meio_pagamento_destino_id: dados.meio_pagamento_destino_id || null,
     })
 
     if (error) {
@@ -4627,6 +4633,7 @@ export const lancamentoService = {
       meio_pagamento_id?: string | null
       // D3-parte 2a-iv — slot carteira da ponta DESTINO de transferência
       meio_pagamento_destino_id?: string | null
+      // D3-parte 2b — slots carteira da transferência fixa (INSERT inicial)
       // D3-parte 2a-iv — pontas carteira da Transferência para o INSERT inicial
       // (create) e para a regravação dos dois slots na edição (update)
       transferencia_meios_pagamento?: { origem: string | null; destino: string | null } | null
@@ -4685,6 +4692,8 @@ export const lancamentoService = {
           pago_primeira: Boolean(dados.fixo.pago_primeira),
           // C1-parte 3c: carteira individual da série fixa (só vale c/ DINHEIRO)
           meio_pagamento_id: dados.meio_pagamento_id || null,
+          // D3-parte 2b — slot carteira da ponta DESTINO de transferência fixa
+          meio_pagamento_destino_id: dados.meio_pagamento_destino_id || null,
         },
         userId || dados.created_by,
       )
