@@ -1203,22 +1203,43 @@ export const meioPagamentoService = {
     // critério unificado com a Central.
     const { data: lancs, error: errLancs } = await db
       .from('lancamentos')
-      .select('meio_pagamento_id, tipo, valor')
+      .select(
+        'meio_pagamento_id, meio_pagamento_destino_id, conta_origem_id, conta_destino_id, tipo, valor',
+      )
       .eq('workspace_id', workspaceId)
       .eq('status_pagamento', 'pago')
       .neq('status_pagamento', 'cancelado')
       .is('deleted_at', null)
-      .in('tipo', ['receita', 'despesa'])
+      .in('tipo', ['receita', 'despesa', 'transferencia'])
       .not('meio_pagamento_id', 'is', null)
 
     if (errLancs) throw errLancs
 
+    // D3-parte 2a-ii — transferência com carteira: origem carteira (conta_origem_id
+    // nulo) sai do meio_pagamento_id; destino carteira entra no meio_pagamento_id
+    // (quando só o destino é carteira) ou no meio_pagamento_destino_id (quando
+    // origem também é carteira).
     const somasPorCarteira: Record<string, number> = {}
-    for (const l of lancs || []) {
-      const mp = (l as any).meio_pagamento_id
-      if (!mp) continue
+    const somar = (id: string | null | undefined, delta: number) => {
+      if (!id) return
+      somasPorCarteira[id] = (somasPorCarteira[id] || 0) + delta
+    }
+    for (const l of (lancs || []) as Array<Record<string, any>>) {
       const v = Number(l.valor || 0)
-      somasPorCarteira[mp] = (somasPorCarteira[mp] || 0) + (l.tipo === 'receita' ? v : -v)
+      if (l.tipo === 'transferencia') {
+        const origemCarteira = !l.conta_origem_id
+        const destinoCarteira = !l.conta_destino_id
+        if (origemCarteira && l.meio_pagamento_destino_id) {
+          somar(l.meio_pagamento_id, -v)
+          somar(l.meio_pagamento_destino_id, v)
+        } else if (origemCarteira) {
+          somar(l.meio_pagamento_id, -v)
+        } else if (destinoCarteira) {
+          somar(l.meio_pagamento_id, v)
+        }
+        continue
+      }
+      somar(l.meio_pagamento_id, l.tipo === 'receita' ? v : -v)
     }
 
     return carteiras.map((c) => ({
@@ -3464,18 +3485,20 @@ export const lancamentoService = {
 
       // D3-parte 2a-i — persiste as pontas carteira da Transferência via update
       // complementar (padrão C1-parte 3b: RPC/insert vigente intocado).
+      // D3-parte 2a-ii — slots: origem carteira → meio_pagamento_id = origem; só
+      // destino carteira → meio_pagamento_id = destino; ambas → origem + destino
+      // em meio_pagamento_destino_id.
       if (
         dados.tipo === 'transferencia' &&
         dados.transferencia_meios_pagamento &&
         (dados.transferencia_meios_pagamento.origem || dados.transferencia_meios_pagamento.destino)
       ) {
+        const { origem, destino } = dados.transferencia_meios_pagamento
         const { error: errTransfCarteiras } = await db
           .from('lancamentos')
           .update({
-            meio_pagamento_id:
-              dados.transferencia_meios_pagamento.origem ||
-              dados.transferencia_meios_pagamento.destino ||
-              null,
+            meio_pagamento_id: origem || destino || null,
+            meio_pagamento_destino_id: origem && destino ? destino : null,
           })
           .eq('id', lanc.id)
         if (errTransfCarteiras) throw errTransfCarteiras
