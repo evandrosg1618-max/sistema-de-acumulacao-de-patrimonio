@@ -4628,6 +4628,9 @@ export const lancamentoService = {
       meio_pagamento_id?: string | null
       // D3-parte 2a-iv — slot carteira da ponta DESTINO de transferência
       meio_pagamento_destino_id?: string | null
+      // D3-parte 2a-iv — pontas carteira da Transferência para o INSERT inicial
+      // (create) e para a regravação dos dois slots na edição (update)
+      transferencia_meios_pagamento?: { origem: string | null; destino: string | null } | null
       conta_origem_id?: string | null
       conta_destino_id?: string | null
       cartao_id?: string | null
@@ -4673,7 +4676,7 @@ export const lancamentoService = {
           quantidade_total: dados.fixo.quantidade_total
             ? Number(dados.fixo.quantidade_total)
             : null,
-          meio_pagamento_tipo: dados.meio_pagamento_tipo,
+          meio_pagamento_tipo: dados.meio_pagamento_tipo as 'CONTA' | 'CARTAO' | 'DINHEIRO',
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           cartao_id: dados.cartao_id || null,
