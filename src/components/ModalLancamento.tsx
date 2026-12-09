@@ -453,19 +453,26 @@ export function ModalLancamento({
 
       // D3-parte 2a-i — as pontas da Transferência guardam valor PREFIXADO
       // ("conta:<id>" | "carteira:<id>"); lançamentos legados têm sempre conta.
+      // D3-parte 2a-iv — ao reabrir uma transferência com ponta carteira, os
+      // slots gravados (meio_pagamento_id / meio_pagamento_destino_id) são
+      // restituídos como "carteira:<id>" para o seletor, preservando a ponta.
       setContaOrigemId(
         initialData.conta_origem_id
           ? `conta:${initialData.conta_origem_id}`
-          : contas.length > 0
-            ? `conta:${contas[0].id}`
-            : '',
+          : (initialData as any).meio_pagamento_id
+            ? `carteira:${(initialData as any).meio_pagamento_id}`
+            : contas.length > 0
+              ? `conta:${contas[0].id}`
+              : '',
       )
       setContaDestinoId(
         initialData.conta_destino_id
           ? `conta:${initialData.conta_destino_id}`
-          : contas.length > 1
-            ? `conta:${contas[1].id}`
-            : '',
+          : (initialData as any).meio_pagamento_destino_id
+            ? `carteira:${(initialData as any).meio_pagamento_destino_id}`
+            : contas.length > 1
+              ? `conta:${contas[1].id}`
+              : '',
       )
       setCategoriaId(initialData.categoria_id || '')
       setSubcategoriaId(
@@ -1089,7 +1096,9 @@ export function ModalLancamento({
                   {modoCaptura
                     ? tituloCaptura || 'Detalhes do item da captura'
                     : initialData
-                      ? 'Editar Lançamento'
+                      ? initialData.tipo === 'transferencia'
+                        ? 'Editar Transferência'
+                        : 'Editar Lançamento'
                       : `Novo Lançamento — ${tipo.toUpperCase()}`}
                 </span>
               </DialogTitle>

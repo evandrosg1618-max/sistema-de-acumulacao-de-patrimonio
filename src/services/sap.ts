@@ -3442,6 +3442,21 @@ export const lancamentoService = {
 
       const dataPagamentoFinal = statusFinal === 'pago' ? dados.data_pagamento || dados.data : null
 
+      // D3-parte 2a-iv — slots carteira da Transferência calculados ANTES do
+      // INSERT: a constraint chk_transferencia_contas é avaliada na linha já
+      // criada e exige a ponta carteira preenchida no insert inicial (as pontas
+      // conta sozinhas violam a constraint quando uma das pontas é carteira).
+      // Slots: origem carteira → meio_pagamento_id = origem; só destino
+      // carteira → meio_pagamento_id = destino; ambas → origem +
+      // meio_pagamento_destino_id = destino.
+      const transfMeios = dados.transferencia_meios_pagamento || null
+      const ehTransferencia = dados.tipo === 'transferencia'
+      const transfSlotMeioId = transfMeios
+        ? transfMeios.origem || transfMeios.destino || null
+        : null
+      const transfSlotMeioDestinoId =
+        transfMeios && transfMeios.origem && transfMeios.destino ? transfMeios.destino : null
+
       const { data: lanc, error } = await db
         .from('lancamentos')
         .insert({
@@ -3454,7 +3469,10 @@ export const lancamentoService = {
           valor: valorNum,
           meio_pagamento_tipo: dados.meio_pagamento_tipo,
           // C1-parte 3b — carteira individual (null quando não vier / dinheiro genérico)
-          meio_pagamento_id: dados.meio_pagamento_id ?? null,
+          meio_pagamento_id: ehTransferencia ? transfSlotMeioId : (dados.meio_pagamento_id ?? null),
+          // D3-parte 2a-iv — slot carteira da ponta DESTINO (somente quando as
+          // DUAS pontas são carteira)
+          meio_pagamento_destino_id: ehTransferencia ? transfSlotMeioDestinoId : null,
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           cartao_id: dados.cartao_id || null,
@@ -3483,26 +3501,10 @@ export const lancamentoService = {
 
       if (error) throw error
 
-      // D3-parte 2a-i — persiste as pontas carteira da Transferência via update
-      // complementar (padrão C1-parte 3b: RPC/insert vigente intocado).
-      // D3-parte 2a-ii — slots: origem carteira → meio_pagamento_id = origem; só
-      // destino carteira → meio_pagamento_id = destino; ambas → origem + destino
-      // em meio_pagamento_destino_id.
-      if (
-        dados.tipo === 'transferencia' &&
-        dados.transferencia_meios_pagamento &&
-        (dados.transferencia_meios_pagamento.origem || dados.transferencia_meios_pagamento.destino)
-      ) {
-        const { origem, destino } = dados.transferencia_meios_pagamento
-        const { error: errTransfCarteiras } = await db
-          .from('lancamentos')
-          .update({
-            meio_pagamento_id: origem || destino || null,
-            meio_pagamento_destino_id: origem && destino ? destino : null,
-          })
-          .eq('id', lanc.id)
-        if (errTransfCarteiras) throw errTransfCarteiras
-      }
+      // D3-parte 2a-iv — o update complementar das pontas carteira foi REMOVIDO:
+      // com a constraint chk_transferencia_contas o INSERT inicial precisa nascer
+      // com os slots preenchidos (calculados acima), e o update pós-insert nunca
+      // chegaria a rodar.
 
       if (dados.meio_pagamento_tipo === 'CARTAO' && dados.cartao_id) {
         await faturaService.getOrCreateFatura(
@@ -4621,9 +4623,11 @@ export const lancamentoService = {
       data: string
       descricao: string
       valor: number
-      meio_pagamento_tipo: 'CONTA' | 'CARTAO' | 'DINHEIRO'
+      meio_pagamento_tipo: 'CONTA' | 'CARTAO' | 'DINHEIRO' | string
       // C1-parte 3b — carteira individual (meios_pagamento tipo DINHEIRO)
       meio_pagamento_id?: string | null
+      // D3-parte 2a-iv — slot carteira da ponta DESTINO de transferência
+      meio_pagamento_destino_id?: string | null
       conta_origem_id?: string | null
       conta_destino_id?: string | null
       cartao_id?: string | null
@@ -4733,6 +4737,19 @@ export const lancamentoService = {
       ...camposParaAtualizar
     } = dados as any
 
+    // D3-parte 2a-iv — na edição de TRANSFERÊNCIA o update regrava as DUAS
+    // pontas carteira a partir de transferencia_meios_pagamento (troca de
+    // pontas atualiza os dois slots na mesma operação).
+    if (dados.tipo === 'transferencia') {
+      return await this.update(
+        dados.id,
+        wsId,
+        camposParaAtualizar,
+        userId,
+        dados.transferencia_meios_pagamento ?? null,
+      )
+    }
+
     return await this.update(dados.id, wsId, camposParaAtualizar, userId)
   },
 
@@ -4817,6 +4834,8 @@ export const lancamentoService = {
       efeito_fatura?: 'aumenta' | 'reduz' | string | null
     },
     userId?: string,
+    // D3-parte 2a-iv — pontas carteira da Transferência (null limpa as duas)
+    transferenciaMeios?: { origem: string | null; destino: string | null } | null,
   ): Promise<any> {
     const anterior = await this.getById(id)
     if (!anterior) throw new Error('Lançamento não encontrado')
@@ -4914,6 +4933,23 @@ export const lancamentoService = {
         .update({ meio_pagamento_id: updates.meio_pagamento_id })
         .eq('id', id)
       if (errCarteira) throw errCarteira
+    }
+
+    // D3-parte 2a-iv — edição de TRANSFERÊNCIA: regrava os DOIS slots carteira
+    // de uma vez (origem em meio_pagamento_id; destino de ambas-carteiras em
+    // meio_pagamento_destino_id), de forma que a troca de pontas — ex. de
+    // conta↔carteira para carteira↔conta — atualiza os dois campos juntos e a
+    // constraint chk_transferencia_contas permanece satisfeita (origem ≠ destino).
+    if (anterior.tipo === 'transferencia' && transferenciaMeios !== undefined) {
+      const { origem, destino } = transferenciaMeios || { origem: null, destino: null }
+      const { error: errTransf } = await db
+        .from('lancamentos')
+        .update({
+          meio_pagamento_id: origem || destino || null,
+          meio_pagamento_destino_id: origem && destino ? destino : null,
+        })
+        .eq('id', id)
+      if (errTransf) throw errTransf
     }
 
     const updated = await this.getById(id)
