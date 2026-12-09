@@ -2500,12 +2500,14 @@ export default function LancamentosPage() {
                         | string
                         | null
                         | undefined
+                      // D3-parte 2a-vii — origem resolve carteira sempre que não há
+                      // conta de origem mas há slot em meio_pagamento_id (convenção
+                      // única do banco: mista E dupla carteira↔carteira gravam a
+                      // carteira de origem em meio_pagamento_id). Fallback 'Origem'
+                      // só quando nada casa.
                       const origemTransf = l.conta_origem?.nome
                         ? l.conta_origem.nome
-                        : slotMeioIdTransf &&
-                            !l.conta_origem_id &&
-                            l.conta_destino_id &&
-                            !slotMeioDestinoIdTransf
+                        : slotMeioIdTransf && !l.conta_origem_id
                           ? (carteirasDinheiro as any[]).find((c) => c.id === slotMeioIdTransf)
                               ?.nome || 'Carteira'
                           : 'Origem'
@@ -2855,6 +2857,7 @@ export default function LancamentosPage() {
       <SheetDetalheLancamento
         lancamento={lancamentoDetalhe}
         open={lancamentoDetalhe !== null}
+        carteiras={carteirasDinheiro}
         onOpenChange={(aberto) => {
           if (!aberto) setLancamentoDetalhe(null)
         }}

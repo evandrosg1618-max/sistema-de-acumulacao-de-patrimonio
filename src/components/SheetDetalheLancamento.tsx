@@ -9,6 +9,7 @@ import {
   DrawerDescription,
   DrawerClose,
 } from '@/components/ui/drawer'
+import type { MeioPagamento } from '@/types/sap'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatMoneyBRL } from '@/lib/formatters'
@@ -23,6 +24,7 @@ export interface SheetDetalheLancamentoProps {
   onEditar: (l: Lancamento) => void
   onExcluir: (l: Lancamento) => void
   isProcessing?: boolean
+  carteiras?: MeioPagamento[]
 }
 
 // Rótulo/valor discreto — pares do painel de detalhes (PDF seções 9, 16 e 17)
@@ -59,6 +61,7 @@ export const SheetDetalheLancamento: React.FC<SheetDetalheLancamentoProps> = ({
   onEditar,
   onExcluir,
   isProcessing = false,
+  carteiras = [],
 }) => {
   if (!l) return null
 
@@ -93,7 +96,31 @@ export const SheetDetalheLancamento: React.FC<SheetDetalheLancamentoProps> = ({
   } else if (l.meio_pagamento_tipo === 'DINHEIRO') {
     meioPagamentoLabel = 'Dinheiro'
   } else if (isTransf) {
-    meioPagamentoLabel = `${l.conta_origem?.nome || 'Origem'} ➔ ${l.conta_destino?.nome || 'Destino'}`
+    // D3-parte 2a-vii — resolve carteiras pelas pontas, mesma convenção da RPC:
+    // mista: a ÚNICA carteira fica em meio_pagamento_id (origem OU destino);
+    // dupla: origem em meio_pagamento_id + destino em meio_pagamento_destino_id.
+    const slotMeioIdTransf = (l as any).meio_pagamento_id as string | null | undefined
+    const slotMeioDestinoIdTransf = (l as any).meio_pagamento_destino_id as
+      | string
+      | null
+      | undefined
+    const buscarCarteira = (id?: string | null) =>
+      id ? (carteiras as any[]).find((c) => c.id === id)?.nome : undefined
+    const origemTransf =
+      l.conta_origem?.nome ||
+      (!l.conta_origem_id && slotMeioIdTransf
+        ? buscarCarteira(slotMeioIdTransf) || 'Carteira'
+        : undefined) ||
+      'Origem'
+    const destinoTransf =
+      l.conta_destino?.nome ||
+      (slotMeioDestinoIdTransf
+        ? buscarCarteira(slotMeioDestinoIdTransf) || 'Carteira'
+        : !l.conta_destino_id && slotMeioIdTransf && l.conta_origem_id
+          ? buscarCarteira(slotMeioIdTransf) || 'Carteira'
+          : undefined) ||
+      'Destino'
+    meioPagamentoLabel = `${origemTransf} ➔ ${destinoTransf}`
   } else if (l.conta_origem?.nome) {
     meioPagamentoLabel = l.conta_origem.nome
   }
