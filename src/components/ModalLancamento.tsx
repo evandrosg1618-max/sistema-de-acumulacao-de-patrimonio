@@ -1639,96 +1639,97 @@ export function ModalLancamento({
               {(tipo === 'despesa' || tipo === 'transferencia') && (
                 <div className={tipo === 'despesa' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
                   {tipo === 'despesa' && (
-                  <div>
-                    <Label
-                      htmlFor="lan-pago-com-despesa"
-                      className="text-xs font-semibold text-slate-700 flex items-center justify-between"
-                    >
-                      <span>Pago com{!modoCaptura ? ' *' : ''}</span>
-                      <span className="text-[10px] text-slate-400 font-normal">
-                        vincula meio automaticamente
-                      </span>
-                    </Label>
-                    <Select value={pagoComDestino} onValueChange={setPagoComDestino}>
-                      <SelectTrigger id="lan-pago-com-despesa" className="mt-1 text-xs bg-white">
-                        <SelectValue
-                          placeholder={
-                            modoCaptura ? 'Selecione…' : 'Selecione conta, cartão ou dinheiro'
-                          }
-                        />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-64">
-                        {/* Grupo: Contas Bancárias (filtra cartões) */}
-                        {contas.length > 0 && (
-                          <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                            Contas Bancárias
-                          </div>
-                        )}
-                        {contas.map((c) => (
-                          <SelectItem key={`conta:${c.id}`} value={`conta:${c.id}`}>
-                            <div className="flex items-center gap-2">
-                              <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>{c.nome}</span>
-                              <span className="text-slate-400 text-[11px]">
-                                ({formatMoneyBRL(c.saldo_atual)})
-                              </span>
+                    <div>
+                      <Label
+                        htmlFor="lan-pago-com-despesa"
+                        className="text-xs font-semibold text-slate-700 flex items-center justify-between"
+                      >
+                        <span>Pago com{!modoCaptura ? ' *' : ''}</span>
+                        <span className="text-[10px] text-slate-400 font-normal">
+                          vincula meio automaticamente
+                        </span>
+                      </Label>
+                      <Select value={pagoComDestino} onValueChange={setPagoComDestino}>
+                        <SelectTrigger id="lan-pago-com-despesa" className="mt-1 text-xs bg-white">
+                          <SelectValue
+                            placeholder={
+                              modoCaptura ? 'Selecione…' : 'Selecione conta, cartão ou dinheiro'
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-64">
+                          {/* Grupo: Contas Bancárias (filtra cartões) */}
+                          {contas.length > 0 && (
+                            <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                              Contas Bancárias
                             </div>
-                          </SelectItem>
-                        ))}
-
-                        {/* Cartões de crédito: OCULTADOS E NÃO PERMITIDOS quando modalidade for Empréstimo a Terceiros (PDF Seção 6.3) */}
-                        {modalidadeSaida !== 'emprestimo_terceiros' && cartoes.length > 0 && (
-                          <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">
-                            Cartões de Crédito
-                          </div>
-                        )}
-                        {modalidadeSaida !== 'emprestimo_terceiros' &&
-                          cartoes.map((c) => (
-                            <SelectItem key={`cartao:${c.id}`} value={`cartao:${c.id}`}>
+                          )}
+                          {contas.map((c) => (
+                            <SelectItem key={`conta:${c.id}`} value={`conta:${c.id}`}>
                               <div className="flex items-center gap-2">
-                                <CreditCard className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                 <span>{c.nome}</span>
                                 <span className="text-slate-400 text-[11px]">
-                                  (Fecha dia {c.dia_fechamento})
+                                  ({formatMoneyBRL(c.saldo_atual)})
                                 </span>
                               </div>
                             </SelectItem>
                           ))}
 
-                        <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">
-                          Espécie
-                        </div>
-                        {/* C1-parte 3c — grupo ESPÉCIE mostra SOMENTE as carteiras
+                          {/* Cartões de crédito: OCULTADOS E NÃO PERMITIDOS quando modalidade for Empréstimo a Terceiros (PDF Seção 6.3) */}
+                          {modalidadeSaida !== 'emprestimo_terceiros' && cartoes.length > 0 && (
+                            <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">
+                              Cartões de Crédito
+                            </div>
+                          )}
+                          {modalidadeSaida !== 'emprestimo_terceiros' &&
+                            cartoes.map((c) => (
+                              <SelectItem key={`cartao:${c.id}`} value={`cartao:${c.id}`}>
+                                <div className="flex items-center gap-2">
+                                  <CreditCard className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  <span>{c.nome}</span>
+                                  <span className="text-slate-400 text-[11px]">
+                                    (Fecha dia {c.dia_fechamento})
+                                  </span>
+                                </div>
+                              </SelectItem>
+                            ))}
+
+                          <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1">
+                            Espécie
+                          </div>
+                          {/* C1-parte 3c — grupo ESPÉCIE mostra SOMENTE as carteiras
                             cadastradas; o dinheiro genérico ('dinheiro:principal')
                             deixa de ser item selecionável. Prefill legado tratado
                             no efeito de inicialização (linha ~435). */}
-                        {/* C1-parte 3b — carteiras individuais cadastradas em
+                          {/* C1-parte 3b — carteiras individuais cadastradas em
                             Minhas Contas, com ícone/cor próprios (mesmo visual do
                             card). Arquivadas não aparecem (carteirasAtivas). */}
-                        {carteirasAtivas.map((carteira) => (
-                          <SelectItem
-                            key={`carteira:${carteira.id}`}
-                            value={`carteira:${carteira.id}`}
-                          >
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-4 h-4 rounded-full flex items-center justify-center text-white shrink-0"
-                                style={{ backgroundColor: carteira.cor || '#10B981' }}
-                              >
-                                {renderIconePorId(carteira.icone || 'wallet', 'w-2.5 h-2.5')}
-                              </span>
-                              <span>{carteira.nome}</span>
-                              {carteira.saldo_atual !== undefined && (
-                                <span className="text-slate-400 text-[11px]">
-                                  ({formatMoneyBRL(carteira.saldo_atual)})
+                          {carteirasAtivas.map((carteira) => (
+                            <SelectItem
+                              key={`carteira:${carteira.id}`}
+                              value={`carteira:${carteira.id}`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="w-4 h-4 rounded-full flex items-center justify-center text-white shrink-0"
+                                  style={{ backgroundColor: carteira.cor || '#10B981' }}
+                                >
+                                  {renderIconePorId(carteira.icone || 'wallet', 'w-2.5 h-2.5')}
                                 </span>
-                              )}
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                                <span>{carteira.nome}</span>
+                                {carteira.saldo_atual !== undefined && (
+                                  <span className="text-slate-400 text-[11px]">
+                                    ({formatMoneyBRL(carteira.saldo_atual)})
+                                  </span>
+                                )}
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   <div className="flex flex-col justify-end">
                     {/* Barra de Ações: Repetir / Anexos / Tags */}
