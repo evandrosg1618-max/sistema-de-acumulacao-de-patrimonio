@@ -453,14 +453,24 @@ export function ModalLancamento({
 
       // D3-parte 2a-i — as pontas da Transferência guardam valor PREFIXADO
       // ("conta:<id>" | "carteira:<id>"); lançamentos legados têm sempre conta.
-      // D3-parte 2a-iv — ao reabrir uma transferência com ponta carteira, os
-      // slots gravados (meio_pagamento_id / meio_pagamento_destino_id) são
-      // restituídos como "carteira:<id>" para o seletor, preservando a ponta.
+      // D3-parte 2a-vi — convenção ÚNICA do banco (chk_transferencia_contas +
+      // RPC editar_lancamento_atomico_rpc): MISTA (uma carteira só) fica em
+      // meio_pagamento_id, seja ela ORIGEM (carteira→conta: conta_destino_id
+      // presente) ou DESTINO (conta→carteira: conta_origem_id presente);
+      // CARTEIRA↔CARTEIRA grava origem em meio_pagamento_id e destino em
+      // meio_pagamento_destino_id. Prefill SEM fallback "primeira conta":
+      // ponta carteira restituída como "carteira:<id>" para o seletor.
+      const slotMeioId = (initialData as any).meio_pagamento_id as string | null | undefined
+      const slotMeioDestinoId = (initialData as any).meio_pagamento_destino_id as
+        | string
+        | null
+        | undefined
+      const ehTransfEmEdicao = initialData.tipo === 'transferencia'
       setContaOrigemId(
         initialData.conta_origem_id
           ? `conta:${initialData.conta_origem_id}`
-          : (initialData as any).meio_pagamento_id
-            ? `carteira:${(initialData as any).meio_pagamento_id}`
+          : ehTransfEmEdicao && slotMeioId
+            ? `carteira:${slotMeioId}`
             : contas.length > 0
               ? `conta:${contas[0].id}`
               : '',
@@ -468,11 +478,18 @@ export function ModalLancamento({
       setContaDestinoId(
         initialData.conta_destino_id
           ? `conta:${initialData.conta_destino_id}`
-          : (initialData as any).meio_pagamento_destino_id
-            ? `carteira:${(initialData as any).meio_pagamento_destino_id}`
-            : contas.length > 1
-              ? `conta:${contas[1].id}`
-              : '',
+          : ehTransfEmEdicao && slotMeioDestinoId
+            ? // CARTEIRA↔CARTEIRA — destino é a carteira do slot de destino
+              `carteira:${slotMeioDestinoId}`
+            : ehTransfEmEdicao && slotMeioId && !initialData.conta_origem_id
+              ? // CARTEIRA→CONTA — a única carteira (mista) é a ORIGEM;
+                // a ponta destino é a conta gravada no lançamento
+                initialData.conta_origem_id
+                ? '' // nunca acontece aqui — mantido por segurança
+                : `carteira:${slotMeioId}`
+              : contas.length > 1
+                ? `conta:${contas[1].id}`
+                : '',
       )
       setCategoriaId(initialData.categoria_id || '')
       setSubcategoriaId(
