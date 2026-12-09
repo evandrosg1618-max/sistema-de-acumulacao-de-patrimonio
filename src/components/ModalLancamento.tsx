@@ -15,6 +15,7 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -449,8 +450,22 @@ export function ModalLancamento({
         setPagoComDestino(guardModoCaptura(getValorPadraoOrigem()))
       }
 
-      setContaOrigemId(initialData.conta_origem_id || (contas.length > 0 ? contas[0].id : ''))
-      setContaDestinoId(initialData.conta_destino_id || (contas.length > 1 ? contas[1].id : ''))
+      // D3-parte 2a-i — as pontas da Transferência guardam valor PREFIXADO
+      // ("conta:<id>" | "carteira:<id>"); lançamentos legados têm sempre conta.
+      setContaOrigemId(
+        initialData.conta_origem_id
+          ? `conta:${initialData.conta_origem_id}`
+          : contas.length > 0
+            ? `conta:${contas[0].id}`
+            : '',
+      )
+      setContaDestinoId(
+        initialData.conta_destino_id
+          ? `conta:${initialData.conta_destino_id}`
+          : contas.length > 1
+            ? `conta:${contas[1].id}`
+            : '',
+      )
       setCategoriaId(initialData.categoria_id || '')
       setSubcategoriaId(
         initialData.subcategoria_id ||
@@ -515,12 +530,12 @@ export function ModalLancamento({
       }
       setContaOrigemId(
         contaPreSelecionadaId && contas.some((c) => c.id === contaPreSelecionadaId)
-          ? contaPreSelecionadaId
+          ? `conta:${contaPreSelecionadaId}`
           : contas.length > 0
-            ? contas[0].id
+            ? `conta:${contas[0].id}`
             : '',
       )
-      setContaDestinoId(contas.length > 1 ? contas[1].id : '')
+      setContaDestinoId(contas.length > 1 ? `conta:${contas[1].id}` : '')
       setCategoriaId('')
       setSubcategoriaId('')
       setPago(guardModoCapturaPago(true))
@@ -779,11 +794,13 @@ export function ModalLancamento({
     }
 
     if (tipo === 'transferencia') {
+      // D3-parte 2a-i — origem ≠ destino em QUALQUER combinação (valores
+      // prefixados: conta↔conta, conta↔carteira, carteira↔carteira).
       if (!contaOrigemId || !contaDestinoId || contaOrigemId === contaDestinoId) {
         if (modoCaptura) {
           toast({
             title: 'Contas da transferência',
-            description: 'Selecione contas de origem e destino diferentes.',
+            description: 'Selecione origem e destino diferentes entre as contas e carteiras.',
             variant: 'destructive',
           })
         }
@@ -807,6 +824,13 @@ export function ModalLancamento({
     let meioFinal: MeioPagamentoTipo = 'CONTA'
     let resolvedContaOrigemId: string | null = null
     let resolvedCartaoId: string | null = null
+    // D3-parte 2a-i — pontas reais da Transferência (conta OU carteira): a
+    // carteira NÃO entra em conta_origem/conta_destino (FK de contas) — grava
+    // o id de meios_pagamento no campo dedicado da ponta.
+    let transfOrigemContaId: string | null = null
+    let transfOrigemCarteiraId: string | null = null
+    let transfDestinoContaId: string | null = null
+    let transfDestinoCarteiraId: string | null = null
     // C1-parte 3b — carteira individual escolhida em "Pago com"/"Recebido em"
     let meioPagamentoIdFinal: string | null = null
 
@@ -834,7 +858,14 @@ export function ModalLancamento({
       }
     } else if (tipo === 'transferencia') {
       meioFinal = 'CONTA'
-      resolvedContaOrigemId = contaOrigemId
+      // D3-parte 2a-i — decompõe os valores prefixados das pontas
+      transfOrigemContaId = contaOrigemId.startsWith('conta:') ? contaOrigemId.slice(6) : null
+      transfOrigemCarteiraId = contaOrigemId.startsWith('carteira:') ? contaOrigemId.slice(9) : null
+      transfDestinoContaId = contaDestinoId.startsWith('conta:') ? contaDestinoId.slice(6) : null
+      transfDestinoCarteiraId = contaDestinoId.startsWith('carteira:')
+        ? contaDestinoId.slice(9)
+        : null
+      resolvedContaOrigemId = transfOrigemContaId
     } else {
       if (pagoComDestino.startsWith('cartao:')) {
         meioFinal = 'CARTAO'
@@ -937,8 +968,14 @@ export function ModalLancamento({
         // C1-parte 3b — vincula a carteira individual; null p/ os demais meios
         // e p/ o dinheiro genérico
         meio_pagamento_id: meioFinal === 'DINHEIRO' ? meioPagamentoIdFinal : null,
-        conta_origem_id: resolvedContaOrigemId,
-        conta_destino_id: tipo === 'transferencia' ? contaDestinoId || null : null,
+        conta_origem_id: tipo === 'transferencia' ? transfOrigemContaId : resolvedContaOrigemId,
+        conta_destino_id: tipo === 'transferencia' ? transfDestinoContaId : null,
+        // D3-parte 2a-i — pontas carteira da Transferência (ids de meios_pagamento);
+        // persistidos pelo service num campo dedicado (a RPC vigente fica intocada)
+        transferencia_meios_pagamento:
+          tipo === 'transferencia'
+            ? { origem: transfOrigemCarteiraId, destino: transfDestinoCarteiraId }
+            : null,
         cartao_id: resolvedCartaoId,
         categoria_id: tipo !== 'transferencia' && tipo !== 'ajuste' ? categoriaId || null : null,
         subcategoria_id:
@@ -2006,8 +2043,18 @@ export function ModalLancamento({
                       </SelectTrigger>
                       <SelectContent>
                         {contas.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
+                          <SelectItem key={c.id} value={`conta:${c.id}`}>
                             {c.nome} ({formatMoneyBRL(c.saldo_atual)})
+                          </SelectItem>
+                        ))}
+                        {carteirasAtivas.length > 0 && (
+                          <SelectLabel className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                            Carteiras
+                          </SelectLabel>
+                        )}
+                        {carteirasAtivas.map((w) => (
+                          <SelectItem key={w.id} value={`carteira:${w.id}`}>
+                            {w.nome} ({formatMoneyBRL(Number((w as any).saldo_atual || 0))})
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -2024,10 +2071,22 @@ export function ModalLancamento({
                       </SelectTrigger>
                       <SelectContent>
                         {contas
-                          .filter((c) => c.id !== contaOrigemId)
+                          .filter((c) => `conta:${c.id}` !== contaOrigemId)
                           .map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
+                            <SelectItem key={c.id} value={`conta:${c.id}`}>
                               {c.nome} ({formatMoneyBRL(c.saldo_atual)})
+                            </SelectItem>
+                          ))}
+                        {carteirasAtivas.length > 0 && (
+                          <SelectLabel className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                            Carteiras
+                          </SelectLabel>
+                        )}
+                        {carteirasAtivas
+                          .filter((w) => `carteira:${w.id}` !== contaOrigemId)
+                          .map((w) => (
+                            <SelectItem key={w.id} value={`carteira:${w.id}`}>
+                              {w.nome} ({formatMoneyBRL(Number((w as any).saldo_atual || 0))})
                             </SelectItem>
                           ))}
                       </SelectContent>

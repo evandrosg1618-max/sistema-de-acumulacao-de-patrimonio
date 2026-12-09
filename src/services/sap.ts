@@ -3268,6 +3268,14 @@ export const lancamentoService = {
     /** T2 — chave de idempotência (ex.: captura:sessionId:itemId). Retry com a
      * mesma chave devolve o lançamento já existente em vez de duplicar. */
     idempotency_key?: string | null
+    /**
+     * D3-parte 2a-i — pontas CARTEIRA da Transferência (ids de meios_pagamento
+     * tipo DINHEIRO). A RPC vigente de transferência fica INTOCADA: quando não
+     * há conta nas duas pontas (ex.: carteira↔carteira) o lançamento é criado
+     * via insert puro, SEM movimentação de saldo — limitação registrada, a
+     * movimentação/estorno real é a parte 2a-ii (com migration).
+     */
+    transferencia_meios_pagamento?: { origem: string | null; destino: string | null } | null
   }): Promise<any> {
     // T2 — IDEMPOTÊNCIA: se já existe lançamento com esta chave, devolve-o
     // SEM criar cópia (retry de importação de captura nunca duplica).
@@ -3452,6 +3460,25 @@ export const lancamentoService = {
         .single()
 
       if (error) throw error
+
+      // D3-parte 2a-i — persiste as pontas carteira da Transferência via update
+      // complementar (padrão C1-parte 3b: RPC/insert vigente intocado).
+      if (
+        dados.tipo === 'transferencia' &&
+        dados.transferencia_meios_pagamento &&
+        (dados.transferencia_meios_pagamento.origem || dados.transferencia_meios_pagamento.destino)
+      ) {
+        const { error: errTransfCarteiras } = await db
+          .from('lancamentos')
+          .update({
+            meio_pagamento_id:
+              dados.transferencia_meios_pagamento.origem ||
+              dados.transferencia_meios_pagamento.destino ||
+              null,
+          })
+          .eq('id', lanc.id)
+        if (errTransfCarteiras) throw errTransfCarteiras
+      }
 
       if (dados.meio_pagamento_tipo === 'CARTAO' && dados.cartao_id) {
         await faturaService.getOrCreateFatura(
