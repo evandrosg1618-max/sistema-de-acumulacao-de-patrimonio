@@ -121,6 +121,8 @@ export default function LancamentosPage() {
   const [filtroSubtipoAjuste, setFiltroSubtipoAjuste] = useState<string>('todos')
   const [filtroConta, setFiltroConta] = useState<string>('todas')
   const [filtroCartao, setFiltroCartao] = useState<string>('todos')
+  // D3-parte 1d — carteira de origem do filtro Origem (valor 'dinheiro:<id>'; 'todas' = sem filtro)
+  const [filtroCarteiraOrigem, setFiltroCarteiraOrigem] = useState<string>('todas')
   const [filtroCategoria, setFiltroCategoria] = useState<string>('todas')
   const [filtroSubcategoria, setFiltroSubcategoria] = useState<string>('todas')
   const [filtroRegime, setFiltroRegime] = useState<string>('todos')
@@ -310,8 +312,9 @@ export default function LancamentosPage() {
       const filtrosConsulta: any = {
         tipo: filtroTipo,
         subtipoAjuste: filtroTipo === 'ajuste' ? filtroSubtipoAjuste : undefined,
-        contaId: filtroConta,
-        cartaoId: filtroCartao,
+        contaId: filtroCarteiraOrigem !== 'todas' ? undefined : filtroConta,
+        cartaoId: filtroCarteiraOrigem !== 'todas' ? undefined : filtroCartao,
+        meioPagamentoId: filtroCarteiraOrigem !== 'todas' ? filtroCarteiraOrigem : undefined,
         categoriaId: filtroCategoria,
         statusPagamento: filtroStatus,
       }
@@ -384,6 +387,7 @@ export default function LancamentosPage() {
     filtroSubtipoAjuste,
     filtroConta,
     filtroCartao,
+    filtroCarteiraOrigem,
     filtroCategoria,
     filtroStatus,
   ])
@@ -1913,18 +1917,27 @@ export default function LancamentosPage() {
                 ? `conta:${filtroConta}`
                 : filtroCartao !== 'todos'
                   ? `cartao:${filtroCartao}`
-                  : 'todas'
+                  : filtroCarteiraOrigem !== 'todas'
+                    ? `dinheiro:${filtroCarteiraOrigem}`
+                    : 'todas'
             }
             onValueChange={(val) => {
               if (val.startsWith('conta:')) {
                 setFiltroConta(val.replace('conta:', ''))
                 setFiltroCartao('todos')
+                setFiltroCarteiraOrigem('todas')
               } else if (val.startsWith('cartao:')) {
                 setFiltroCartao(val.replace('cartao:', ''))
                 setFiltroConta('todas')
+                setFiltroCarteiraOrigem('todas')
+              } else if (val.startsWith('dinheiro:')) {
+                setFiltroCarteiraOrigem(val.replace('dinheiro:', ''))
+                setFiltroConta('todas')
+                setFiltroCartao('todos')
               } else {
                 setFiltroConta('todas')
                 setFiltroCartao('todos')
+                setFiltroCarteiraOrigem('todas')
               }
             }}
           >
@@ -1934,7 +1947,9 @@ export default function LancamentosPage() {
                   ? `Origem: ${contas.find((c) => c.id === filtroConta)?.nome || ''}`
                   : filtroCartao !== 'todos'
                     ? `Origem: ${cartoes.find((c) => c.id === filtroCartao)?.nome || ''}`
-                    : 'Origem'}
+                    : filtroCarteiraOrigem !== 'todas'
+                      ? `Origem: ${(carteirasDinheiro as any[]).find((cw) => cw.id === filtroCarteiraOrigem)?.nome || ''}`
+                      : 'Origem'}
               </span>
             </SelectTrigger>
             <SelectContent className="bg-white text-slate-900 border-slate-200 max-h-64">

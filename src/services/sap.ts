@@ -3092,6 +3092,7 @@ export const lancamentoService = {
       cartaoId?: string
       categoriaId?: string
       statusPagamento?: string
+      meioPagamentoId?: string
       conciliado?: boolean | null
       busca?: string
     } = {},
@@ -3145,6 +3146,11 @@ export const lancamentoService = {
     }
     if (filtros.cartaoId && filtros.cartaoId !== 'todos') {
       query = query.eq('cartao_id', filtros.cartaoId)
+    }
+    // D3-parte 1d — filtro Origem por CARTEIRA (meio de pagamento tipo DINHEIRO):
+    // restringe ao meio_pagamento_id, sem tocar no comportamento de contaId/cartaoId.
+    if (filtros.meioPagamentoId) {
+      query = query.eq('meio_pagamento_id', filtros.meioPagamentoId)
     }
     if (filtros.categoriaId && filtros.categoriaId !== 'todas') {
       query = query.eq('categoria_id', filtros.categoriaId)
