@@ -3411,8 +3411,12 @@ export const lancamentoService = {
     }
 
     const qtdParcelas = Math.max(1, Math.floor(Number(dados.quantidade_parcelas || 1)))
+    // D3-parte 2b-i — parcelado passa a valer também para TRANSFERÊNCIA via
+    // conta ou carteira (DINHEIRO). No cartão segue exclusivo de despesa
+    // (parcelas nascem na fatura). Em conta/carteira/transferência a 1ª parcela
+    // nasce conforme o toggle "Lançamento pago" e as demais pendentes.
     const ehParcelado =
-      qtdParcelas > 1 && dados.meio_pagamento_tipo === 'CARTAO' && dados.tipo === 'despesa'
+      qtdParcelas > 1 && (dados.meio_pagamento_tipo === 'CARTAO' ? dados.tipo === 'despesa' : true)
 
     // Determinar competência base da 1ª parcela / lançamento único:
     let competenciaInicial = dados.data.substring(0, 7) // 'YYYY-MM'
@@ -3641,6 +3645,24 @@ export const lancamentoService = {
       const valorParcelaBase = Math.floor((valorNum / qtdParcelas) * 100) / 100
       const diferencaCentavos = Math.round((valorNum - valorParcelaBase * qtdParcelas) * 100) / 100
 
+      // D3-parte 2b-i — parcelado de TRANSFERÊNCIA: as pontas carteira seguem a
+      // MESMA convenção do caminho único (mista = única carteira em
+      // meio_pagamento_id — origem OU destino; dupla = origem em
+      // meio_pagamento_id + destino em meio_pagamento_destino_id). Sem isso a
+      // parcela nascia sem ponta e violava chk_transferencia_contas quando uma
+      // das pontas é carteira.
+      const transfMeiosParc = dados.transferencia_meios_pagamento || null
+      const ehTransferenciaParc = dados.tipo === 'transferencia'
+      const transfSlotMeioId = ehTransferenciaParc
+        ? transfMeiosParc
+          ? transfMeiosParc.origem || transfMeiosParc.destino || null
+          : null
+        : (dados.meio_pagamento_id ?? null)
+      const transfSlotMeioDestinoId =
+        ehTransferenciaParc && transfMeiosParc && transfMeiosParc.origem && transfMeiosParc.destino
+          ? transfMeiosParc.destino
+          : null
+
       const somarMesesData = (dataStr: string, meses: number): string => {
         const d = new Date(dataStr + 'T12:00:00Z')
         const dia = d.getUTCDate()
@@ -3671,8 +3693,13 @@ export const lancamentoService = {
           descricao: `${dados.descricao.trim()} (1/${qtdParcelas})`,
           valor: valorParcela1,
           meio_pagamento_tipo: dados.meio_pagamento_tipo,
-          // C1-parte 3b — parcelamento em conta: repassa a carteira ao PAI
-          meio_pagamento_id: dados.meio_pagamento_id ?? null,
+          // D3-parte 2b-i — PAI: em transferência os slots carteira seguem a
+          // convenção da RPC (mista = única carteira em meio_pagamento_id;
+          // dupla = origem + destino em meio_pagamento_destino_id); nos demais
+          // modos segue repassando a carteira do "Pago com".
+          meio_pagamento_id: transfSlotMeioId,
+          // D3-parte 2a-iv/2b-i — slot carteira da ponta DESTINO (só dupla carteira)
+          meio_pagamento_destino_id: transfSlotMeioDestinoId,
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           categoria_id: dados.categoria_id || null,
@@ -3694,28 +3721,79 @@ export const lancamentoService = {
       if (paiErr) throw paiErr
       await db.from('lancamentos').update({ lancamento_pai_id: lancPai.id }).eq('id', lancPai.id)
 
-      if (statusParc1 === 'pago' && dados.conta_origem_id) {
-        const c = await contaService.getById(dados.conta_origem_id)
-        if (c) {
-          const delta = dados.tipo === 'despesa' ? -valorParcela1 : valorParcela1
-          await db
-            .from('contas')
-            .update({
-              saldo_atual: Number(c.saldo_atual) + delta,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', dados.conta_origem_id)
+      if (statusParc1 === 'pago') {
+        // D3-parte 2b-i — TRANSFERÊNCIA: 1ª parcela paga debita a origem e
+        // credita o destino (mesmo efeito do caminho único acima).
+        if (dados.tipo === 'transferencia' && dados.conta_origem_id && dados.conta_destino_id) {
+          const cOrigem = await contaService.getById(dados.conta_origem_id)
+          const cDestino = await contaService.getById(dados.conta_destino_id)
+          if (cOrigem) {
+            await db
+              .from('contas')
+              .update({
+                saldo_atual: Number(cOrigem.saldo_atual) - valorParcela1,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', dados.conta_origem_id)
 
-          await db.from('movimentacoes_conta').insert({
-            workspace_id: dados.workspace_id,
-            conta_id: dados.conta_origem_id,
-            lancamento_id: lancPai.id,
-            tipo: dados.tipo === 'despesa' ? 'saida' : 'entrada',
-            valor: valorParcela1,
-            data: dados.data,
-            descricao: `${dados.descricao} (1/${qtdParcelas})`,
-            created_by: dados.created_by,
-          })
+            await db.from('movimentacoes_conta').insert({
+              workspace_id: dados.workspace_id,
+              conta_id: dados.conta_origem_id,
+              lancamento_id: lancPai.id,
+              tipo: 'transferencia_saida',
+              valor: valorParcela1,
+              data: dados.data,
+              descricao: `${dados.descricao} (1/${qtdParcelas})`,
+              created_by: dados.created_by,
+            })
+          }
+          if (cDestino) {
+            await db
+              .from('contas')
+              .update({
+                saldo_atual: Number(cDestino.saldo_atual) + valorParcela1,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', dados.conta_destino_id)
+
+            await db.from('movimentacoes_conta').insert({
+              workspace_id: dados.workspace_id,
+              conta_id: dados.conta_destino_id,
+              lancamento_id: lancPai.id,
+              tipo: 'transferencia_entrada',
+              valor: valorParcela1,
+              data: dados.data,
+              descricao: `${dados.descricao} (1/${qtdParcelas})`,
+              created_by: dados.created_by,
+            })
+          }
+        } else if (
+          dados.conta_origem_id &&
+          (dados.tipo === 'despesa' || dados.tipo === 'receita')
+        ) {
+          // Despesa/Receita: 1ª parcela paga move a conta (comportamento da 2b)
+          const c = await contaService.getById(dados.conta_origem_id)
+          if (c) {
+            const delta = dados.tipo === 'despesa' ? -valorParcela1 : valorParcela1
+            await db
+              .from('contas')
+              .update({
+                saldo_atual: Number(c.saldo_atual) + delta,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', dados.conta_origem_id)
+
+            await db.from('movimentacoes_conta').insert({
+              workspace_id: dados.workspace_id,
+              conta_id: dados.conta_origem_id,
+              lancamento_id: lancPai.id,
+              tipo: dados.tipo === 'despesa' ? 'saida' : 'entrada',
+              valor: valorParcela1,
+              data: dados.data,
+              descricao: `${dados.descricao} (1/${qtdParcelas})`,
+              created_by: dados.created_by,
+            })
+          }
         }
       }
 
@@ -3737,8 +3815,9 @@ export const lancamentoService = {
           descricao: `${dados.descricao.trim()} (${p}/${qtdParcelas})`,
           valor: valorDestaParcela,
           meio_pagamento_tipo: dados.meio_pagamento_tipo,
-          // C1-parte 3b — parcelamento em conta: repassa a carteira aos FILHOS
-          meio_pagamento_id: dados.meio_pagamento_id ?? null,
+          // D3-parte 2b-i — FILHAS: mesmos slots carteira da 1ª parcela
+          meio_pagamento_id: transfSlotMeioId,
+          meio_pagamento_destino_id: transfSlotMeioDestinoId,
           conta_origem_id: dados.conta_origem_id || null,
           conta_destino_id: dados.conta_destino_id || null,
           categoria_id: dados.categoria_id || null,

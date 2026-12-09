@@ -1632,9 +1632,13 @@ export function ModalLancamento({
                 )}
               </div>
 
-              {/* Se for Despesa, linha de Pago com | Repetir/Anexos (PDF Seção 2) */}
-              {tipo === 'despesa' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Se for Despesa, linha de Pago com | Repetir/Anexos (PDF Seção 2).
+                  D3-parte 2b-i — TRANSFERÊNCIA também exibe a barra Repetir
+                  (fixo/parcelado), reutilizando a MESMA estrutura da Despesa
+                  (mesmo título, mesmo seletor Fixo/Parcelado e calculadora). */}
+              {(tipo === 'despesa' || tipo === 'transferencia') && (
+                <div className={tipo === 'despesa' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
+                  {tipo === 'despesa' && (
                   <div>
                     <Label
                       htmlFor="lan-pago-com-despesa"
