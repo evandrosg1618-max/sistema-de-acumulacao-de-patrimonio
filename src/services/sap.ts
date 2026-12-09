@@ -3293,9 +3293,8 @@ export const lancamentoService = {
      * D3-parte 2a-i — pontas CARTEIRA da Transferência (ids de meios_pagamento
      * tipo DINHEIRO). A RPC vigente de transferência fica INTOCADA: quando não
      * há conta nas duas pontas (ex.: carteira↔carteira) o lançamento é criado
-     * via insert puro, SEM movimentação de saldo. Estado atual: a movimentação
-     * de saldo das pontas carteira ainda NÃO foi implementada (pendente da
-     * parte 2a-ii, que exige migration com as RPCs de transferência).
+     * via insert puro, SEM movimentação de saldo. (2a-v: na EDIÇÃO estes slots
+     * são gravados dentro da editar_lancamento_atomico_rpc.)
      */
     transferencia_meios_pagamento?: { origem: string | null; destino: string | null } | null
   }): Promise<any> {
@@ -4837,7 +4836,9 @@ export const lancamentoService = {
       efeito_fatura?: 'aumenta' | 'reduz' | string | null
     },
     userId?: string,
-    // D3-parte 2a-iv — pontas carteira da Transferência (null limpa as duas)
+    // D3-parte 2a-iv/2a-v — pontas carteira da Transferência (null limpa as
+    // duas; undefined preserva os vínculos existentes). Gravadas dentro da
+    // RPC atômica, no mesmo UPDATE das pontas de conta.
     transferenciaMeios?: { origem: string | null; destino: string | null } | null,
   ): Promise<any> {
     const anterior = await this.getById(id)
@@ -4887,6 +4888,25 @@ export const lancamentoService = {
     const efeitoFaturaPassado =
       updates.efeito_fatura !== undefined ? updates.efeito_fatura : (anterior as any).efeito_fatura
 
+    // D3-parte 2a-v — pontas CARTEIRA da transferência normalizadas (mesma
+    // fórmula da RPC): conta↔conta limpa os dois slots; carteira↔conta ou
+    // conta↔carteira deixa a única carteira na origem; carteira↔carteira grava
+    // origem em meio_pagamento_id e destino em meio_pagamento_destino_id.
+    // Sem transferenciaMeios repassado, preserva os vínculos existentes.
+    const anteriorTransfMeios = {
+      origem: (anterior as any).meio_pagamento_id as string | null,
+      destino: (anterior as any).meio_pagamento_destino_id as string | null,
+    }
+    const transferenceMeiosCalculado = (() => {
+      if (anterior.tipo !== 'transferencia') return { origem: null, destino: null }
+      if (transferenciaMeios === undefined) return anteriorTransfMeios
+      const origem = transferenciaMeios?.origem ?? null
+      const destino = transferenciaMeios?.destino ?? null
+      if (origem && destino) return { origem, destino }
+      if (origem || destino) return { origem: origem || destino, destino: null }
+      return { origem: null, destino: null }
+    })()
+
     const { data: resAtomico, error: errAtomico } = await db.rpc('editar_lancamento_atomico_rpc', {
       p_workspace_id: workspaceId,
       p_lancamento_id: id,
@@ -4916,6 +4936,13 @@ export const lancamentoService = {
       p_afeta_orcamento: afetaOrcPassado,
       p_subtipo_ajuste: subtipoAjustePassado || null,
       p_efeito_fatura: efeitoFaturaPassado || null,
+      // D3-parte 2a-v — pontas CARTEIRA da transferência gravadas DENTRO da
+      // RPC atômica, no MESMO UPDATE das pontas de conta: a constraint
+      // chk_transferencia_contas é avaliada já sobre o estado final da linha
+      // (antes, o UPDATE da RPC deixava a linha num estado intermediário
+      // inválido e o edit falhava com "violates check constraint").
+      p_meio_pagamento_id: transferenceMeiosCalculado.origem,
+      p_meio_pagamento_destino_id: transferenceMeiosCalculado.destino,
     })
 
     if (errAtomico) {
@@ -4938,18 +4965,17 @@ export const lancamentoService = {
       if (errCarteira) throw errCarteira
     }
 
-    // D3-parte 2a-iv — edição de TRANSFERÊNCIA: regrava os DOIS slots carteira
-    // de uma vez (origem em meio_pagamento_id; destino de ambas-carteiras em
-    // meio_pagamento_destino_id), de forma que a troca de pontas — ex. de
-    // conta↔carteira para carteira↔conta — atualiza os dois campos juntos e a
-    // constraint chk_transferencia_contas permanece satisfeita (origem ≠ destino).
+    // D3-parte 2a-iv/2a-v — os slots carteira da transferência já foram gravados
+    // DENTRO da RPC atômica (mesmo UPDATE das pontas de conta). Este update
+    // complementar fica como no-op seguro/idempotente: regrava exatamente o
+    // estado final (útil p/ o caso do updates.meio_pagamento_id avulso acima,
+    // que só se aplica a não-transferência).
     if (anterior.tipo === 'transferencia' && transferenciaMeios !== undefined) {
-      const { origem, destino } = transferenciaMeios || { origem: null, destino: null }
       const { error: errTransf } = await db
         .from('lancamentos')
         .update({
-          meio_pagamento_id: origem || destino || null,
-          meio_pagamento_destino_id: origem && destino ? destino : null,
+          meio_pagamento_id: transferenceMeiosCalculado.origem,
+          meio_pagamento_destino_id: transferenceMeiosCalculado.destino,
         })
         .eq('id', id)
       if (errTransf) throw errTransf
