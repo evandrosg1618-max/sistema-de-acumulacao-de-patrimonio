@@ -3272,8 +3272,9 @@ export const lancamentoService = {
      * D3-parte 2a-i — pontas CARTEIRA da Transferência (ids de meios_pagamento
      * tipo DINHEIRO). A RPC vigente de transferência fica INTOCADA: quando não
      * há conta nas duas pontas (ex.: carteira↔carteira) o lançamento é criado
-     * via insert puro, SEM movimentação de saldo — limitação registrada, a
-     * movimentação/estorno real é a parte 2a-ii (com migration).
+     * via insert puro, SEM movimentação de saldo. Estado atual: a movimentação
+     * de saldo das pontas carteira ainda NÃO foi implementada (pendente da
+     * parte 2a-ii, que exige migration com as RPCs de transferência).
      */
     transferencia_meios_pagamento?: { origem: string | null; destino: string | null } | null
   }): Promise<any> {
