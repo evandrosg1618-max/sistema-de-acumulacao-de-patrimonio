@@ -120,8 +120,6 @@ export default function LancamentosPage() {
   const [filtroTipo, setFiltroTipo] = useState<string>('todos')
   const [filtroSubtipoAjuste, setFiltroSubtipoAjuste] = useState<string>('todos')
   const [filtroConta, setFiltroConta] = useState<string>('todas')
-  // D3-parte 1: carteira (espécie) escolhida no filtro "Origem" — 'todas' ou id da carteira
-  const [filtroCarteira, setFiltroCarteira] = useState<string>('todas')
   const [filtroCartao, setFiltroCartao] = useState<string>('todos')
   const [filtroCategoria, setFiltroCategoria] = useState<string>('todas')
   const [filtroSubcategoria, setFiltroSubcategoria] = useState<string>('todas')
@@ -202,9 +200,15 @@ export default function LancamentosPage() {
   // Item 3 (Build 1): contas exibidas no card "Saldos Disponíveis" — null = TODAS (padrão).
   // Visualização SOMENTE: nada muda na engenharia de saldos/extratos/lançamentos.
   const [contasVisiveisIds, setContasVisiveisIds] = useState<string[] | null>(null)
+  // D3-parte 1b — carteiras exibidas no card (null = TODAS, mesma regra das contas)
+  const [carteirasVisiveisIds, setCarteirasVisiveisIds] = useState<string[] | null>(null)
+  const [popoverCarteirasOpen, setPopoverCarteirasOpen] = useState(false)
   const [popoverContasOpen, setPopoverContasOpen] = useState(false)
   const chaveContasVisiveis =
     wsId && user?.id ? `sap_lancamentos_contas_visiveis:${user.id}:${wsId}` : ''
+  // D3-parte 1b — mesma persistência (localStorage por usuário/workspace) para carteiras
+  const chaveCarteirasVisiveis =
+    wsId && user?.id ? `sap_lancamentos_carteiras_visiveis:${user.id}:${wsId}` : ''
 
   // Item 1 (Build 1): as setas deslocam o período CONFORME O TIPO DE FILTRO ATUAL:
   //   hoje        → ±1 dia (dataInicio = dataFim = novo dia)
@@ -306,7 +310,7 @@ export default function LancamentosPage() {
       const filtrosConsulta: any = {
         tipo: filtroTipo,
         subtipoAjuste: filtroTipo === 'ajuste' ? filtroSubtipoAjuste : undefined,
-        contaId: filtroCarteira !== 'todas' ? 'todas' : filtroConta,
+        contaId: filtroConta,
         cartaoId: filtroCartao,
         categoriaId: filtroCategoria,
         statusPagamento: filtroStatus,
@@ -379,7 +383,6 @@ export default function LancamentosPage() {
     filtroTipo,
     filtroSubtipoAjuste,
     filtroConta,
-    filtroCarteira,
     filtroCartao,
     filtroCategoria,
     filtroStatus,
@@ -396,7 +399,21 @@ export default function LancamentosPage() {
     }
   }, [chaveContasVisiveis])
 
+  // D3-parte 1b — idem para CARTEIRAS (mesma regra: null = todas)
+  useEffect(() => {
+    if (!chaveCarteirasVisiveis) return
+    try {
+      const salvo = localStorage.getItem(chaveCarteirasVisiveis)
+      setCarteirasVisiveisIds(salvo ? (JSON.parse(salvo) as string[]) : null)
+    } catch {
+      setCarteirasVisiveisIds(null)
+    }
+  }, [chaveCarteirasVisiveis])
+
   // Estado para Visualização de Lançamentos Vinculados a uma Conta específica (Extrato da Conta)
+  // D3-parte 1b — mesma janela de extrato também atende CARTEIRAS (espécie)
+  const [tipoOrigemDetalhes, setTipoOrigemDetalhes] = useState<'conta' | 'carteira'>('conta')
+  const [carteiraDetalhes, setCarteiraDetalhes] = useState<any | null>(null)
   const [contaDetalhesModal, setContaDetalhesModal] = useState<Conta | null>(null)
   const [filtroStatusContaDetalhes, setFiltroStatusContaDetalhes] = useState<'pagos' | 'todos'>(
     'pagos',
@@ -406,6 +423,8 @@ export default function LancamentosPage() {
   const [carregandoLancamentosConta, setCarregandoLancamentosConta] = useState(false)
 
   const abrirDetalhesConta = async (conta: Conta) => {
+    setTipoOrigemDetalhes('conta')
+    setCarteiraDetalhes(null)
     setContaDetalhesModal(conta)
     setFiltroStatusContaDetalhes('pagos')
     if (!wsId) return
@@ -431,6 +450,34 @@ export default function LancamentosPage() {
     } catch (e) {
       console.error('Erro ao buscar extrato da conta:', e)
       toast.error('Erro ao carregar extrato da conta')
+    } finally {
+      setCarregandoLancamentosConta(false)
+    }
+  }
+
+  // D3-parte 1b — extrato de CARTEIRA: MESMA janela/fluxo do extrato de conta.
+  // Lançamentos atribuídos à carteira (meio_pagamento_id = id da carteira),
+  // critério único com listDinheiroComSaldo (pago, não excluído, não cancelado).
+  const abrirDetalhesCarteira = async (carteira: any) => {
+    setTipoOrigemDetalhes('carteira')
+    setCarteiraDetalhes(carteira)
+    setContaDetalhesModal(null)
+    setFiltroStatusContaDetalhes('pagos')
+    if (!wsId) return
+    setCarregandoLancamentosConta(true)
+    try {
+      const lancs = await lancamentoService.list(wsId, {
+        tipo: 'todos',
+        statusPagamento: 'todos',
+      })
+      const daCarteira = (lancs as any[]).filter(
+        (l) => l.meio_pagamento_id === carteira.id && !l.deleted_at,
+      )
+      setLancamentosDaConta(daCarteira)
+      setMovimentacoesFaturaConta([])
+    } catch (e) {
+      console.error('Erro ao buscar extrato da carteira:', e)
+      toast.error('Erro ao carregar extrato da carteira')
     } finally {
       setCarregandoLancamentosConta(false)
     }
@@ -470,11 +517,16 @@ export default function LancamentosPage() {
 
   // Válvula de escape: fecha a Central e abre o Novo Lançamento pré-filtrado na conta
   // (para divergência causada por transação real, ex. compra duplicada)
+  // D3-parte 1c — o mesmo canal atende CARTEIRA: passa 'dinheiro:<id>' ao modal.
   const abrirNovoLancamentoNaConta = (contaId: string) => {
     setLancamentoEmEdicao(null)
     setTipoModalPadrao('despesa')
     setContaPreSelecionadaId(contaId || null)
     setModalLancamentoOpen(true)
+  }
+
+  const abrirNovoLancamentoNaCarteira = (carteiraId: string) => {
+    abrirNovoLancamentoNaConta(`dinheiro:${carteiraId}`)
   }
 
   // M3 (mobile): navegação para a fatura do cartão — a MESMA usada pelo menu ⋮ do desktop
@@ -1110,9 +1162,6 @@ export default function LancamentosPage() {
   const lancamentosExibidos = useMemo(() => {
     return lancamentosFiltradosBusca.filter((l: any) => {
       if (filtroSubcategoria !== 'todas' && l.subcategoria_id !== filtroSubcategoria) return false
-      // D3-parte 1: origem = carteira (espécie) → só lançamentos atribuídos a ela
-      if (filtroCarteira !== 'todas' && (l as any).meio_pagamento_id !== filtroCarteira)
-        return false
       if (filtroRegime !== 'todos') {
         const est =
           l.estrutura ||
@@ -1125,7 +1174,7 @@ export default function LancamentosPage() {
       }
       return true
     })
-  }, [lancamentosFiltradosBusca, filtroSubcategoria, filtroRegime, filtroCarteira])
+  }, [lancamentosFiltradosBusca, filtroSubcategoria, filtroRegime])
 
   // Correção pós-homologação (Item 3): vínculo bidirecional entre os filtros de
   // Categoria e Subcategoria — a restrição é SÓ na LISTA de opções de cada select,
@@ -1202,6 +1251,12 @@ export default function LancamentosPage() {
   const contasExibidas =
     contasVisiveisIds === null ? contas : contas.filter((c) => contasVisiveisIds.includes(c.id))
 
+  // D3-parte 1b — carteiras marcadas para exibição (mesma regra das contas)
+  const carteirasExibidas =
+    carteirasVisiveisIds === null
+      ? carteirasDinheiro
+      : (carteirasDinheiro as any[]).filter((cw) => carteirasVisiveisIds.includes(cw.id))
+
   const alternarContaVisivel = (contaId: string) => {
     const base = contasVisiveisIds === null ? contas.map((c) => c.id) : contasVisiveisIds
     const novos = base.includes(contaId) ? base.filter((id) => id !== contaId) : [...base, contaId]
@@ -1221,6 +1276,37 @@ export default function LancamentosPage() {
       try {
         if (marcar) localStorage.removeItem(chaveContasVisiveis)
         else localStorage.setItem(chaveContasVisiveis, '[]')
+      } catch {
+        /* persistência é best-effort */
+      }
+    }
+  }
+
+  // D3-parte 1b — marcar/desmarcar CARTEIRA (mesma regra das contas)
+  const alternarCarteiraVisivel = (carteiraId: string) => {
+    const base =
+      carteirasVisiveisIds === null
+        ? carteirasDinheiro.map((cw: any) => cw.id)
+        : carteirasVisiveisIds
+    const novos = base.includes(carteiraId)
+      ? base.filter((id) => id !== carteiraId)
+      : [...base, carteiraId]
+    setCarteirasVisiveisIds(novos)
+    if (chaveCarteirasVisiveis) {
+      try {
+        localStorage.setItem(chaveCarteirasVisiveis, JSON.stringify(novos))
+      } catch {
+        /* persistência é best-effort */
+      }
+    }
+  }
+
+  const marcarTodasCarteiras = (marcar: boolean) => {
+    setCarteirasVisiveisIds(marcar ? null : [])
+    if (chaveCarteirasVisiveis) {
+      try {
+        if (marcar) localStorage.removeItem(chaveCarteirasVisiveis)
+        else localStorage.setItem(chaveCarteirasVisiveis, '[]')
       } catch {
         /* persistência é best-effort */
       }
@@ -1644,13 +1730,34 @@ export default function LancamentosPage() {
                         </label>
                       )
                     })}
+                    {/* D3-parte 1b — CARTEIRAS como opções de seleção (mesma regra) */}
+                    {(carteirasDinheiro as any[]).map((cw) => {
+                      const marcada =
+                        carteirasVisiveisIds === null || carteirasVisiveisIds.includes(cw.id)
+                      return (
+                        <label
+                          key={cw.id}
+                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1.5 px-1 rounded-lg hover:bg-slate-50"
+                        >
+                          <Checkbox
+                            checked={marcada}
+                            onCheckedChange={() => alternarCarteiraVisivel(cw.id)}
+                            aria-label={`Exibir carteira ${cw.nome}`}
+                          />
+                          <span className="truncate">{cw.nome}</span>
+                        </label>
+                      )
+                    })}
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
                     <Button
                       variant="ghost"
                       size="sm"
                       className="h-7 text-[11px] text-slate-600"
-                      onClick={() => marcarTodasContas(true)}
+                      onClick={() => {
+                        marcarTodasContas(true)
+                        marcarTodasCarteiras(true)
+                      }}
                     >
                       Marcar todas
                     </Button>
@@ -1658,7 +1765,10 @@ export default function LancamentosPage() {
                       variant="ghost"
                       size="sm"
                       className="h-7 text-[11px] text-slate-600"
-                      onClick={() => marcarTodasContas(false)}
+                      onClick={() => {
+                        marcarTodasContas(false)
+                        marcarTodasCarteiras(false)
+                      }}
                     >
                       Desmarcar todas
                     </Button>
@@ -1668,8 +1778,10 @@ export default function LancamentosPage() {
             </div>
           </div>
 
-          {/* Corpo do card: apenas as contas marcadas no seletor (Item 3); sem nenhuma
-              marcada, exibe somente o título + botão Contas. */}
+          {/* Corpo do card: apenas o que estiver marcado no seletor (Item 3 +
+              D3-parte 1b); sem nada marcado, exibe somente o título + botão Contas.
+              Carteiras usam a MESMA fórmula de saldo (listDinheiroComSaldo) e o
+              MESMO clique de extrato das contas — sem nenhum filtro de lista. */}
           {contasExibidas.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {contasExibidas.map((c) => {
@@ -1716,30 +1828,21 @@ export default function LancamentosPage() {
             </div>
           )}
 
-          {/* D3-parte 1: carteiras (espécie) no mesmo card — saldo pela fórmula única
-              listDinheiroComSaldo; clique filtra a lista pela carteira (Origem),
-              clicando de novo limpa o filtro. */}
-          {carteirasDinheiro.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-2">
-              {(carteirasDinheiro as any[]).map((cw) => {
+          {carteirasExibidas.length > 0 && (
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 ${
+                contasExibidas.length > 0 ? 'mt-2' : ''
+              }`}
+            >
+              {carteirasExibidas.map((cw) => {
                 const isNegativo = (cw.saldo_atual || 0) < 0
-                const ativa = filtroCarteira === cw.id
                 return (
                   <button
                     key={cw.id}
                     type="button"
-                    onClick={() => {
-                      setFiltroCarteira(ativa ? 'todas' : cw.id)
-                      setFiltroConta('todas')
-                      setFiltroCartao('todos')
-                    }}
-                    aria-pressed={ativa}
-                    aria-label={`Filtrar lançamentos pela carteira ${cw.nome}`}
-                    className={`p-2 px-3 rounded-xl border bg-slate-50/60 hover:bg-white hover:shadow-2xs transition text-left flex items-center justify-between gap-2.5 group ${
-                      ativa
-                        ? 'border-emerald-400 ring-1 ring-emerald-200'
-                        : 'border-slate-200/90 hover:border-emerald-300'
-                    }`}
+                    onClick={() => abrirDetalhesCarteira(cw)}
+                    aria-label={`Ver extrato da carteira ${cw.nome}`}
+                    className="p-2 px-3 rounded-xl border border-slate-200/90 bg-slate-50/60 hover:bg-white hover:border-emerald-300 hover:shadow-2xs transition text-left flex items-center justify-between gap-2.5 group"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -1810,9 +1913,7 @@ export default function LancamentosPage() {
                 ? `conta:${filtroConta}`
                 : filtroCartao !== 'todos'
                   ? `cartao:${filtroCartao}`
-                  : filtroCarteira !== 'todas'
-                    ? `dinheiro:${filtroCarteira}`
-                    : 'todas'
+                  : 'todas'
             }
             onValueChange={(val) => {
               if (val.startsWith('conta:')) {
@@ -1821,16 +1922,9 @@ export default function LancamentosPage() {
               } else if (val.startsWith('cartao:')) {
                 setFiltroCartao(val.replace('cartao:', ''))
                 setFiltroConta('todas')
-                setFiltroCarteira('todas')
-              } else if (val.startsWith('dinheiro:')) {
-                // D3-parte 1: origem = carteira (espécie) — mesmo padrão interno do "Pago com"
-                setFiltroCarteira(val.replace('dinheiro:', ''))
-                setFiltroConta('todas')
-                setFiltroCartao('todos')
               } else {
                 setFiltroConta('todas')
                 setFiltroCartao('todos')
-                setFiltroCarteira('todas')
               }
             }}
           >
@@ -1840,12 +1934,7 @@ export default function LancamentosPage() {
                   ? `Origem: ${contas.find((c) => c.id === filtroConta)?.nome || ''}`
                   : filtroCartao !== 'todos'
                     ? `Origem: ${cartoes.find((c) => c.id === filtroCartao)?.nome || ''}`
-                    : filtroCarteira !== 'todas'
-                      ? `Origem: ${
-                          (carteirasDinheiro as any[]).find((c) => c.id === filtroCarteira)?.nome ||
-                          ''
-                        }`
-                      : 'Origem'}
+                    : 'Origem'}
               </span>
             </SelectTrigger>
             <SelectContent className="bg-white text-slate-900 border-slate-200 max-h-64">
@@ -2646,8 +2735,8 @@ export default function LancamentosPage() {
         }}
       />
 
-      {/* MODAL DE DETALHES DE CONTA BANCÁRIA (EXTRATO DE LANÇAMENTOS) */}
-      {contaDetalhesModal && (
+      {/* MODAL DE DETALHES DE CONTA BANCÁRIA / CARTEIRA (EXTRATO DE LANÇAMENTOS) */}
+      {(contaDetalhesModal || carteiraDetalhes) && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in-50 zoom-in-95">
             {/* Header */}
@@ -2655,22 +2744,41 @@ export default function LancamentosPage() {
               <div className="flex items-center gap-3">
                 <div
                   className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0"
-                  style={{ backgroundColor: contaDetalhesModal.cor || '#10B981' }}
+                  style={{
+                    backgroundColor:
+                      tipoOrigemDetalhes === 'carteira'
+                        ? carteiraDetalhes.cor || '#059669'
+                        : contaDetalhesModal?.cor || '#10B981',
+                  }}
                 >
-                  <Wallet className="w-5 h-5" />
+                  {tipoOrigemDetalhes === 'carteira' ? (
+                    <Banknote className="w-5 h-5" />
+                  ) : (
+                    <Wallet className="w-5 h-5" />
+                  )}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{contaDetalhesModal.nome}</h3>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {tipoOrigemDetalhes === 'carteira'
+                      ? carteiraDetalhes.nome
+                      : contaDetalhesModal?.nome}
+                  </h3>
                   <div className="text-xs text-slate-500 flex items-center gap-2">
                     <span>Saldo atual:</span>
                     <strong
                       className={`font-bold ${
-                        (contaDetalhesModal.saldo_atual || 0) < 0
+                        (tipoOrigemDetalhes === 'carteira'
+                          ? carteiraDetalhes.saldo_atual
+                          : contaDetalhesModal?.saldo_atual || 0) < 0
                           ? 'text-rose-600'
                           : 'text-blue-600'
                       }`}
                     >
-                      {formatMoneyBRL(contaDetalhesModal.saldo_atual)}
+                      {formatMoneyBRL(
+                        tipoOrigemDetalhes === 'carteira'
+                          ? carteiraDetalhes.saldo_atual
+                          : contaDetalhesModal?.saldo_atual || 0,
+                      )}
                     </strong>
                   </div>
                 </div>
@@ -2679,7 +2787,10 @@ export default function LancamentosPage() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setContaDetalhesModal(null)}
+                onClick={() => {
+                  setContaDetalhesModal(null)
+                  setCarteiraDetalhes(null)
+                }}
                 className="h-8 w-8 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-4 h-4" />
@@ -2689,7 +2800,8 @@ export default function LancamentosPage() {
             {/* Aviso Obrigatório e Seletor Pagos / Todos */}
             <div className="p-4 bg-slate-50 border-b border-slate-100 space-y-3">
               <div className="p-2.5 bg-amber-50 border border-amber-200/80 rounded-xl text-xs text-amber-900 font-medium">
-                ⚠️ O saldo atual da conta só inclui lançamentos pagos.
+                ⚠️ O saldo atual {tipoOrigemDetalhes === 'carteira' ? 'da carteira' : 'da conta'} só
+                inclui lançamentos pagos.
               </div>
 
               {/* Seletor Pagos / Todos */}
@@ -2869,7 +2981,10 @@ export default function LancamentosPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setContaDetalhesModal(null)}
+                onClick={() => {
+                  setContaDetalhesModal(null)
+                  setCarteiraDetalhes(null)
+                }}
                 className="text-xs"
               >
                 Fechar
@@ -2891,7 +3006,7 @@ export default function LancamentosPage() {
         workspaceId={currentWorkspace?.workspace_id}
         userId={user?.id}
         onDadosAlterados={carregarDados}
-        onAbrirNovoLancamentoNaConta={abrirNovoLancamentoNaConta}
+        onAbrirNovoLancamentoNaConta={abrirNovoLancamentoNaCarteira}
         onAbrirAjustesFatura={() => {
           // C4 — card "Ajuste de Fatura" da Central: abre o NOVO LANÇAMENTO tipo
           // 'ajuste' (mesma funcionalidade de Novo Lançamento → Ajuste de Fatura;
