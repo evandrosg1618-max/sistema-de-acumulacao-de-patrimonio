@@ -2487,7 +2487,39 @@ export default function LancamentosPage() {
                         : null
                       meioPagamentoLabel = carteiraDoLanc?.nome || 'Dinheiro'
                     } else if (isTransf) {
-                      meioPagamentoLabel = `${l.conta_origem?.nome || 'Origem'} ➔ ${l.conta_destino?.nome || 'Destino'}`
+                      // D3-parte 2a-vi — ponta DESTINO carteira (conta_destino_id
+                      // nulo): resolve o nome pela convenção única do banco —
+                      // carteira↔carteira usa meio_pagamento_destino_id; mista
+                      // (conta↔carteira) usa meio_pagamento_id (a única carteira,
+                      // que é o destino). Origem carteira segue o padrão antigo.
+                      const slotMeioIdTransf = (l as any).meio_pagamento_id as
+                        | string
+                        | null
+                        | undefined
+                      const slotMeioDestinoIdTransf = (l as any).meio_pagamento_destino_id as
+                        | string
+                        | null
+                        | undefined
+                      const origemTransf = l.conta_origem?.nome
+                        ? l.conta_origem.nome
+                        : slotMeioIdTransf &&
+                            !l.conta_origem_id &&
+                            l.conta_destino_id &&
+                            !slotMeioDestinoIdTransf
+                          ? (carteirasDinheiro as any[]).find((c) => c.id === slotMeioIdTransf)
+                              ?.nome || 'Carteira'
+                          : 'Origem'
+                      const destinoTransf = l.conta_destino?.nome
+                        ? l.conta_destino.nome
+                        : slotMeioDestinoIdTransf
+                          ? (carteirasDinheiro as any[]).find(
+                              (c) => c.id === slotMeioDestinoIdTransf,
+                            )?.nome || 'Carteira'
+                          : !l.conta_destino_id && slotMeioIdTransf
+                            ? (carteirasDinheiro as any[]).find((c) => c.id === slotMeioIdTransf)
+                                ?.nome || 'Carteira'
+                            : 'Destino'
+                      meioPagamentoLabel = `${origemTransf} ➔ ${destinoTransf}`
                     } else if (l.conta_origem?.nome) {
                       meioPagamentoLabel = l.conta_origem.nome
                     }

@@ -481,12 +481,11 @@ export function ModalLancamento({
           : ehTransfEmEdicao && slotMeioDestinoId
             ? // CARTEIRA↔CARTEIRA — destino é a carteira do slot de destino
               `carteira:${slotMeioDestinoId}`
-            : ehTransfEmEdicao && slotMeioId && !initialData.conta_origem_id
-              ? // CARTEIRA→CONTA — a única carteira (mista) é a ORIGEM;
-                // a ponta destino é a conta gravada no lançamento
-                initialData.conta_origem_id
-                ? '' // nunca acontece aqui — mantido por segurança
-                : `carteira:${slotMeioId}`
+            : ehTransfEmEdicao && slotMeioId && !initialData.conta_destino_id
+              ? // D3-parte 2a-vi — CONTA→CARTEIRA (mista): a única carteira fica
+                // em meio_pagamento_id e é a ponta DESTINO (conta_destino_id
+                // nulo, a origem é a conta gravada)
+                `carteira:${slotMeioId}`
               : contas.length > 1
                 ? `conta:${contas[1].id}`
                 : '',
@@ -991,8 +990,16 @@ export function ModalLancamento({
         data,
         meio_pagamento_tipo: meioFinal,
         // C1-parte 3b — vincula a carteira individual; null p/ os demais meios
-        // e p/ o dinheiro genérico
-        meio_pagamento_id: meioFinal === 'DINHEIRO' ? meioPagamentoIdFinal : null,
+        // e p/ o dinheiro genérico.
+        // D3-parte 2a-vi — em TRANSFERÊNCIA o campo NÃO é enviado (undefined):
+        // o sap.ts update() trata !== undefined como "definido" e zeraria o slot
+        // da carteira de origem que a RPC atômica acabou de gravar (convenção
+        // única do banco: mista = única carteira em meio_pagamento_id; dupla =
+        // origem em meio_pagamento_id + destino em meio_pagamento_destino_id —
+        // ambos repassados via transferencia_meios_pagamento).
+        ...(tipo === 'transferencia'
+          ? {}
+          : { meio_pagamento_id: meioFinal === 'DINHEIRO' ? meioPagamentoIdFinal : null }),
         conta_origem_id: tipo === 'transferencia' ? transfOrigemContaId : resolvedContaOrigemId,
         conta_destino_id: tipo === 'transferencia' ? transfDestinoContaId : null,
         // D3-parte 2a-i — pontas carteira da Transferência (ids de meios_pagamento);
