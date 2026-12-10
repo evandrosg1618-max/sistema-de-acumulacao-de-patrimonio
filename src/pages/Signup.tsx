@@ -49,6 +49,30 @@ export default function Signup() {
       } else {
         // Se houver inviteToken, redireciona para a rota do convite para aceitá-lo automaticamente
         if (inviteToken) {
+          // Verifica se o convite é destinado ao e-mail do usuário recém-autenticado
+          let emailConfere = false
+          try {
+            const convite = await invitationService.getByToken(inviteToken)
+            const emailConvite = String(convite?.email ?? '')
+              .trim()
+              .toLowerCase()
+            const emailUsuario = email.trim().toLowerCase()
+            emailConfere =
+              Boolean(convite?.encontrado) && emailConvite !== '' && emailConvite === emailUsuario
+          } catch (verErr) {
+            console.warn('Falha ao verificar convite antes do aceite:', verErr)
+            toast.error(
+              'Não foi possível verificar o convite. Tente novamente pelo link do convite.',
+            )
+            return
+          }
+          if (!emailConfere) {
+            toast.error(
+              'Este convite foi enviado para outro e-mail. Use o e-mail convidado para aceitá-lo.',
+            )
+            return
+          }
+
           try {
             await invitationService.aceitar(inviteToken)
             toast.success('Cadastro realizado e convite aceito com sucesso!')
