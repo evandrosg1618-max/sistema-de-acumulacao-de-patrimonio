@@ -564,14 +564,13 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
     if (excluindoId) return // proteção duplo clique (item 19 do PDF)
     setExcluindoId(reg.id)
     try {
-      // B2.2b/CF1 — MESMA RPC em toda entrada: carteira usa
-      // excluir_ajuste_saldo_carteira_rpc (soft delete do lançamento — o saldo
-      // derivado da carteira volta ao anterior; NUNCA mexe em saldo_atual/
-      // movimentacoes_conta), conta bancária usa excluir_ajuste_saldo_rpc.
-      const rpcExclusao = carteiraId
-        ? 'excluir_ajuste_saldo_carteira_rpc'
-        : 'excluir_ajuste_saldo_rpc'
-      const { data, error } = await supabase.rpc(rpcExclusao, {
+      // CF1 — RPC ÚNICA em toda entrada: excluir_ajuste_saldo_rpc tem ramo
+      // próprio de CARTEIRA (meio_pagamento_id preenchido, sem conta): soft
+      // delete do lançamento de ajuste (deleted_at + status 'cancelado') — o
+      // saldo derivado da carteira volta ao anterior (a fórmula ignora
+      // excluídos/cancelados) e a RPC devolve saldo_novo para a UI atualizar
+      // em memória sem F5; NUNCA mexe em saldo_atual/movimentacoes_conta.
+      const { data, error } = await supabase.rpc('excluir_ajuste_saldo_rpc', {
         p_workspace_id: workspaceId,
         p_lancamento_id: reg.lancamento_ajuste_id,
         p_user_id: userId || undefined,
