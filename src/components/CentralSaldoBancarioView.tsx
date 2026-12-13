@@ -299,9 +299,33 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
         .limit(100)
       if (error) throw error
 
+      // CF1 — conciliações cujo lançamento de ajuste foi EXCLUÍDO saem do
+      // histórico também: a RPC marca ajustado=false na conciliação, mas a linha
+      // permanecia e aparecia como "Inativo". Buscamos o deleted_at dos
+      // lançamentos vinculados e descartamos as linhas excluídas (conta segue o
+      // MESMO filtro deleted_at IS NULL já aplicado na perna de carteira).
+      const idsConciliacao = (data || [])
+        .map((c: any) => c.lancamento_ajuste_id)
+        .filter((id: any): id is string => !!id)
+      const excluidosIds = new Set<string>()
+      if (idsConciliacao.length > 0) {
+        const { data: lancsVinc, error: errVinc } = await supabase
+          .from('lancamentos')
+          .select('id, deleted_at')
+          .eq('workspace_id', workspaceId)
+          .in('id', idsConciliacao)
+        if (errVinc) throw errVinc
+        ;(lancsVinc || []).forEach((l: any) => {
+          if (l.deleted_at) excluidosIds.add(l.id)
+        })
+      }
+      const conciliacoesAtivas = (data || []).filter(
+        (c: any) => !c.lancamento_ajuste_id || !excluidosIds.has(c.lancamento_ajuste_id),
+      )
+
       // Linhas da fonte secundária: lançamentos 'ajuste_saldo_conta' da conta que
       // NÃO têm conciliação (ex.: criados por caminho antigo) — não duplicar por id.
-      const idsVinculados = new Set((data || []).map((c: any) => c.lancamento_ajuste_id))
+      const idsVinculados = new Set(conciliacoesAtivas.map((c: any) => c.lancamento_ajuste_id))
       const { data: lancs, error: errLancs } = await supabase
         .from('lancamentos')
         .select(
@@ -325,7 +349,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
           saldo_sistema: null,
           saldo_extrato: null,
           divergencia: null,
-          ajustado: l.status_pagamento === 'pago',
+          ajustado: l.status_pagamento === 'pago' && l.deleted_at === null,
           lancamento_ajuste_id: l.id,
           observacao: l.observacao || null,
           created_at: l.created_at || '',
