@@ -4029,10 +4029,12 @@ export const lancamentoService = {
     const atual = await this.getById(lancamentoId)
     if (!atual) throw new Error('Lançamento não encontrado')
 
-    // D2.1/PARTE A (nova regra) — Ajuste de Saldo Bancário NÃO tem estorno:
-    // Excluir retira SÓ o efeito daquele ajuste do saldo (RPC atômica, preserva
-    // movimentações posteriores, soft delete — uma lógica só para lista e histórico).
-    if (atual.tipo === 'ajuste' && atual.subtipo_ajuste === 'ajuste_saldo_conta') {
+    // D2.1/PARTE A (nova regra) — Ajuste de Saldo (Bancário OU Carteira) NÃO tem
+    // estorno: Excluir retira SÓ o efeito daquele ajuste do saldo (RPC atômica,
+    // soft delete — uma lógica só para lista e histórico). CF1: a MESMA RPC tem
+    // ramo de conta e ramo de carteira (receita/despesa com meio_pagamento_id —
+    // soft delete; o saldo derivado da carteira volta ao valor anterior).
+    if (atual.subtipo_ajuste === 'ajuste_saldo_conta') {
       const { data, error } = await db.rpc('excluir_ajuste_saldo_rpc', {
         p_workspace_id: workspaceId,
         p_lancamento_id: lancamentoId,
@@ -4040,13 +4042,12 @@ export const lancamentoService = {
       })
       if (error) {
         throw new Error(
-          error.message ||
-            'Falha ao excluir o ajuste de saldo da conta — o lançamento permanece na lista.',
+          error.message || 'Falha ao excluir o ajuste de saldo — o lançamento permanece na lista.',
         )
       }
       const res = (data || {}) as Record<string, unknown>
       if (res.sucesso === false) {
-        throw new Error(String(res.mensagem || 'Falha ao excluir o ajuste de saldo da conta.'))
+        throw new Error(String(res.mensagem || 'Falha ao excluir o ajuste de saldo.'))
       }
       return { excluidos: 1, faturasRecalculadas: [] }
     }
@@ -5106,10 +5107,11 @@ export const lancamentoService = {
   },
 
   /**
-   * PARTE A (nova regra) — Excluir Ajuste de Saldo Bancário.
+   * PARTE A (nova regra) — Excluir Ajuste de Saldo (Bancário OU Carteira).
    * Retira SÓ o efeito daquele ajuste do saldo, preservando movimentações
-   * posteriores; registro fica como histórico inativo (soft delete). Uma lógica
-   * só: usada pela Central (histórico) e pela lista geral de lançamentos.
+   * posteriores (conta) ou soft delete do lançamento (carteira, saldo derivado
+   * volta ao anterior); registro fica como histórico inativo. Uma lógica só:
+   * usada pela Central (histórico) e pela lista geral de lançamentos.
    */
   async excluirAjusteSaldo(
     lancamentoId: string,
@@ -5122,7 +5124,7 @@ export const lancamentoService = {
       p_user_id: userId || null,
     })
     if (error) {
-      throw new Error(error.message || 'Falha ao excluir o ajuste de saldo da conta.')
+      throw new Error(error.message || 'Falha ao excluir o ajuste de saldo.')
     }
     const out = (res || {}) as Record<string, unknown>
     if (out.sucesso === false) {
@@ -5140,10 +5142,10 @@ export const lancamentoService = {
       return
     }
 
-    // PARTE A (nova regra) — Ajuste de Saldo Bancário: exclusão é SEMPRE pela RPC
-    // atômica (retira só o efeito daquele ajuste, preserva movimentações
-    // posteriores, sem ciclo pago/pendente) — uma lógica só para lista/histórico.
-    if (anterior.tipo === 'ajuste' && anterior.subtipo_ajuste === 'ajuste_saldo_conta') {
+    // PARTE A (nova regra) — Ajuste de Saldo (Bancário OU Carteira): exclusão é
+    // SEMPRE pela RPC atômica (retira só o efeito daquele ajuste, sem ciclo
+    // pago/pendente) — uma lógica só para lista/histórico.
+    if (anterior.subtipo_ajuste === 'ajuste_saldo_conta') {
       await this.deleteComEscopo(id, workspaceId, 'este', userId)
       return
     }

@@ -240,8 +240,10 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
    *  • Conta: conciliações_conta + lançamentos 'ajuste_saldo_conta' sem conciliação
    *    (fonte secundária, caminho antigo) — como já era;
    *  • Carteira: NÃO há conciliações_conta (saldo é derivado) — o histórico são os
-   *    lançamentos do ajuste de carteira (receita/despesa atribuídos à carteira),
-   *    incluindo os excluídos/estornados (deleted_at) para exibir como inativos.
+   *    lançamentos do ajuste de carteira (receita/despesa atribuídos à carteira).
+   * CF1 — EXCLUÍDOS SAEM DO HISTÓRICO (nos DOIS tipos): filtramos
+   * deleted_at IS NULL; um registro excluído simplesmente deixa de ser exibido
+   * (o saldo já reflete a remoção do efeito — sem linha inativa para o ajuste).
    */
   const carregarHistorico = useCallback(async () => {
     if (!workspaceId) {
@@ -263,6 +265,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
           .eq('workspace_id', workspaceId)
           .eq('subtipo_ajuste', 'ajuste_saldo_conta')
           .eq('meio_pagamento_id', carteiraId)
+          .is('deleted_at', null)
           .order('data', { ascending: false })
           .order('created_at', { ascending: false })
           .limit(100)
@@ -561,10 +564,13 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
     if (excluindoId) return // proteção duplo clique (item 19 do PDF)
     setExcluindoId(reg.id)
     try {
-      // B2.2b — MESMA RPC em toda entrada: carteira usa estornar_ajuste_saldo_rpc
-      // (que remove o efeito do ajuste da carteira e preserva movimentações
-      // posteriores), conta bancária usa excluir_ajuste_saldo_rpc — como já era.
-      const rpcExclusao = carteiraId ? 'estornar_ajuste_saldo_rpc' : 'excluir_ajuste_saldo_rpc'
+      // B2.2b/CF1 — MESMA RPC em toda entrada: carteira usa
+      // excluir_ajuste_saldo_carteira_rpc (soft delete do lançamento — o saldo
+      // derivado da carteira volta ao anterior; NUNCA mexe em saldo_atual/
+      // movimentacoes_conta), conta bancária usa excluir_ajuste_saldo_rpc.
+      const rpcExclusao = carteiraId
+        ? 'excluir_ajuste_saldo_carteira_rpc'
+        : 'excluir_ajuste_saldo_rpc'
       const { data, error } = await supabase.rpc(rpcExclusao, {
         p_workspace_id: workspaceId,
         p_lancamento_id: reg.lancamento_ajuste_id,
@@ -627,7 +633,9 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
   const origemSelecionada = opcoesOrigem.find((o) => o.id === (carteiraId || contaId)) || null
 
   // B3 — linha inativa (registro antigo já sem efeito no saldo, ex.: estorno
-  // anterior ou exclusão): mostra como histórico inativo, só Visualizar.
+  // anterior): mostra como histórico inativo, só Visualizar.
+  // CF1 — ajustes EXCLUÍDOS não viram linha inativa: a query de histórico já
+  // filtra deleted_at IS NULL (conta E carteira) — excluído some da lista.
   const linhaInativa = (reg: RegistroConciliacao) =>
     !reg.ajustado && !!reg.lancamento_ajuste_id && reg.saldo_sistema !== null
   // Pode Editar/Excluir: precisa ter lançamento vinculado, estar ativo e fora do modo consulta

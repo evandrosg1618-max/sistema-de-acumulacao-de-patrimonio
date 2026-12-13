@@ -129,6 +129,9 @@ export default function ContasPage() {
   // (pré-seleção por origem) e, ao registrar o ajuste, a Central recarrega os
   // dados e fecha, deixando o modal de edição aberto por trás.
   const [ajusteOpen, setAjusteOpen] = useState(false)
+  // CF1 — sem F5: após ajuste/exclusão de ajuste (conta OU carteira), a Central
+  // já recarregou os próprios saldos; aqui refrescamos as listas desta tela em
+  // memória (contas persistem saldo_atual; carteiras recalculam a fórmula única).
   const recarregarAposAjuste = async () => {
     await Promise.all([carregarContas(), carregarCarteiras()])
     setAjusteOpen(false)
@@ -365,7 +368,9 @@ export default function ContasPage() {
       }
       setModalCarteiraOpen(false)
       setEditCarteira(null)
-      await carregarCarteiras()
+      // CF1 — sem F5: atualização em memória de TODAS as telas que exibem o
+      // saldo (padrão D2: persistir em background, toast já dado acima).
+      await Promise.all([carregarCarteiras(), carregarContas()])
     } catch (err: any) {
       toast.error('Erro ao salvar carteira: ' + (err.message || 'tente novamente'))
     } finally {
@@ -537,7 +542,12 @@ export default function ContasPage() {
   // C2-parte 2 — REGRA MESTRA: arquivar NUNCA altera nenhum número. O Saldo
   // Total soma TODAS as contas carregadas (inclusive arquivadas); os contadores
   // do card (Correntes/Reservas/Investimentos) seguem a mesma regra.
-  const totalSaldoGeral = contas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0)
+  // CF1 — SALDO CONSOLIDADO = contas + carteiras (e qualquer meio derivado
+  // exibido na página), MESMA REGRA MESTRA (inclui arquivadas). Como as
+  // carteiras chegam com saldo derivado pela fórmula única (listDinheiroComSaldo,
+  // recarregadas após ajuste/exclusão), o total reage às duas operações SEM F5.
+  const totalCarteiras = carteiras.reduce((acc: number, m: any) => acc + (m.saldo_atual || 0), 0)
+  const totalSaldoGeral = contas.reduce((acc, c) => acc + (c.saldo_atual || 0), 0) + totalCarteiras
   const contasParaContadores = contas
 
   return (
@@ -564,8 +574,14 @@ export default function ContasPage() {
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500">
-              Soma do saldo de {contas.length} {contas.length === 1 ? 'conta' : 'contas'}
-              {contas.some((c: any) => c.ativa === false) ? ' (inclui arquivadas)' : ''}
+              {`Soma do saldo de ${contas.length} ${contas.length === 1 ? 'conta' : 'contas'}` +
+                (carteiras.length
+                  ? ` + ${carteiras.length} ${carteiras.length === 1 ? 'carteira' : 'carteiras'}`
+                  : '')}
+              {contas.some((c: any) => c.ativa === false) ||
+              carteiras.some((m: any) => m.ativo === false)
+                ? ' (inclui arquivadas)'
+                : ''}
             </p>
           </CardContent>
         </Card>
