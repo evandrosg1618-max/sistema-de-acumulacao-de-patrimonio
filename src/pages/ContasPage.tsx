@@ -1233,6 +1233,7 @@ export default function ContasPage() {
         open={ajusteOpen}
         onOpenChange={setAjusteOpen}
         contas={contasAtivas}
+        carteiras={carteirasAtivas}
         contaInicialId={editingConta?.id}
         telaInicial="saldo"
         workspaceId={wsId || undefined}

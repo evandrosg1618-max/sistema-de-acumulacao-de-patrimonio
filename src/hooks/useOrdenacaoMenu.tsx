@@ -136,6 +136,26 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   const listaAssinatura = lista.map((i) => i.id).join('|')
   const ordemLocalRef = useRef(ordemLocal)
   ordemLocalRef.current = ordemLocal
+  // CF1-b — conteúdo da lista mudou (ex.: saldo_atual após ajuste de saldo)
+  // mesmo com os MESMOS ids: a listaAssinatura (abaixo) não muda, o efeito de
+  // ressincronização não roda e ordemLocal fica com objetos VELHOS — os cards
+  // mostravam o saldo antigo até o F5 (consolidado atualizava, card não).
+  // Correção: quando a ordem local já está ativa, re-mapeia cada item para o
+  // objeto FRESCO da lista (a ordem do usuário é preservada; só o conteúdo é
+  // atualizado). Sem arraste em curso a fonte é a lista inteira mesmo.
+  const conteudoAssinatura = lista
+    .map((i) => `${i.id}:${String((i as any).saldo_atual ?? '')}`)
+    .join('|')
+  useEffect(() => {
+    if (arrastandoId || ordemLocal.length === 0) return
+    setOrdemLocal((atual) =>
+      atual.map((it) => {
+        const fresco = lista.find((l) => l.id === it.id)
+        return fresco && fresco !== it ? fresco : it
+      }),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conteudoAssinatura, arrastandoId])
 
   // Estado da sessão de arraste em curso (refs: leitura estável nos handlers).
   const idRef = useRef<string | null>(null)

@@ -683,14 +683,18 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
     <>
       {/* C3a — min-h-0: dentro do DialogContent h-[85vh] flex, sem min-h-0 a área
           rolável não encolhe com histórico longo e o rodapé (confirmação de
-          exclusão / painel de edição) ficava invisível */}
+          exclusão / painel de edição) ficava invisível.
+          CF1-b — com o histórico em área PRÓPRIA (max-h + barra de rolagem
+          interna), o conteúdo acima fica compacto e a janela INTEIRA passa a
+          caber na altura da tela: o rodapé com os botões Excluir ajuste e
+          Cancelar fica sempre visível, sem rolar e sem reduzir o zoom. */}
       <div
         ref={(el) => {
           // mesmo container do padrão refPainelEdicao + marcação única do teclado virtual
           refContainerRolavel.current = el
           refCorpoTeclado.current = el
         }}
-        className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5"
+        className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5 max-h-[calc(100dvh-12rem)]"
       >
         {opcoesOrigem.length === 0 ? (
           <div className="text-sm text-slate-500 py-6 text-center">
@@ -1032,10 +1036,14 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
             )}
             {/* T3 — HISTÓRICO DE AJUSTES (conta bancária E carteira). Regressão 0.0.209/0.0.210:
                 a listagem tinha sido removida da renderização; restaurada aqui, igual à
-                versão que funcionava na 0.0.159 (Central de Ajustes homologada). */}
+                versão que funcionava na 0.0.159 (Central de Ajustes homologada).
+                CF1-b — janela ajustada à tela: o histórico fica em área interna com
+                barra de rolagem PRÓPRIA (max-h limitado), de modo que o rodapé de
+                confirmação de exclusão (Excluir ajuste/Cancelar) permaneça sempre
+                visível sem rolar a janela nem reduzir o zoom. */}
             {historico.length > 0 && (
-              <div className="rounded-xl border bg-white overflow-hidden">
-                <div className="p-4 pb-2 flex items-center justify-between">
+              <div className="rounded-xl border bg-white overflow-hidden flex flex-col min-h-0">
+                <div className="p-4 pb-2 flex items-center justify-between shrink-0">
                   <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
                     Histórico de ajustes ({historico.length})
                   </p>
@@ -1049,7 +1057,7 @@ export const CentralSaldoBancarioView: React.FC<CentralSaldoBancarioViewProps> =
                     </button>
                   )}
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-slate-100 overflow-y-auto max-h-56 motion-safe:scroll-smooth">
                   {historico.slice(0, limiteHistorico).map((reg) => {
                     const inativa = linhaInativa(reg)
                     const valor = valorAjusteDe(reg)
