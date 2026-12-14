@@ -26,7 +26,8 @@ BEGIN
         'efetivar_pagamento_parcela_rpc',
         'desfazer_efetivacao_parcela_rpc',
         'editar_parcelamento_nao_cartao_rpc',
-        'excluir_parcelamento_nao_cartao_rpc'
+        'excluir_parcelamento_nao_cartao_rpc',
+        'cf2_inserir_movimento_parcela'
       )
   LOOP
     EXECUTE format('DROP FUNCTION %s', r.assinatura);
@@ -143,13 +144,17 @@ BEGIN
     ) VALUES (
       p_workspace_id, v_pai_id, v_i, v_n, v_valor_n, v_competencia,
       v_data_n, 'pendente', NULL, NULL
-    ) RETURNING id INTO v_parcela1_id
-    WHEN v_i = 1;
+    );
 
     v_parcelas := v_parcelas || jsonb_build_object(
       'numero_parcela', v_i, 'valor', v_valor_n, 'data_vencimento', v_data_n
     );
   END LOOP;
+
+  -- 1ª parcela capturada pelo índice único (lancamento_id, numero_parcela)
+  SELECT id INTO v_parcela1_id
+    FROM public.parcelas
+    WHERE lancamento_id = v_pai_id AND numero_parcela = 1;
 
   INSERT INTO public.auditoria_operacoes (workspace_id, entidade, entidade_id, acao, estado_posterior, created_by)
   VALUES (p_workspace_id, 'lancamentos', v_pai_id, 'cf2_criar_parcelamento', jsonb_build_object(
@@ -269,7 +274,9 @@ BEGIN
 END;
 $fn$;
 
+-- ------------------------------------------------------------
 -- Helper interno da efetivação em conta (guarda de idempotência por chave)
+-- ------------------------------------------------------------
 CREATE FUNCTION public.cf2_inserir_movimento_parcela(
   p_workspace_id uuid,
   p_conta_id uuid,
