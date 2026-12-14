@@ -4248,6 +4248,171 @@ export const lancamentoService = {
     return data
   },
 
+  // ==========================================
+  // CF2 — Compromissos Financeiros NÃO-CARTÃO (Conta Movimento / Carteira)
+  // Parcelas = previsto; a efetivação nasce só no pagamento:
+  //   • CARTEIRA (DINHEIRO): lançamento idempotente (idempotency_key 'cf2:parcela:<pai>:<n>').
+  //     O saldo da carteira é derivado — nunca persistido aqui.
+  //   • CONTA: movimentacoes_conta + saldo persistido (contas.saldo_atual).
+  // O PAI guarda o Valor Total e as RPCs do banco validam tudo (vencimento da
+  // 1ª parcela obrigatório, quantidade 2–240, bloqueio de CARTAO etc.).
+  // Parcelado de CARTÃO continua 100% nos fluxos existentes (regenerar/excluir).
+  // ==========================================
+
+  // CF2 — Criação de parcelamento em CONTA MOVIMENTO ou CARTEIRA via RPC atômica.
+  // O pai nasce com o Valor Total; cada parcela é gerada no banco (base + ajuste
+  // de centavos na última). Se primeiraPaga, a 1ª parcela é efetivada pela
+  // ÚNICA via (efetivar_pagamento_parcela_rpc — idempotente).
+  async criarParcelamentoNaoCartao(
+    workspaceId: string,
+    dados: {
+      tipo: 'despesa' | 'receita'
+      descricao: string
+      valor_total: number
+      data_primeira: string // OBRIGATÓRIA — vencimento da 1ª parcela (design CF2)
+      quantidade: number // entre 2 e 240 (validado na RPC)
+      meio_pagamento_tipo: 'CONTA' | 'DINHEIRO'
+      conta_id?: string | null // obrigatório quando CONTA
+      meio_pagamento_id?: string | null // obrigatório quando DINHEIRO
+      categoria_id?: string | null
+      subcategoria_id?: string | null
+      observacao?: string | null
+      primeira_paga?: boolean
+    },
+    userId?: string,
+  ): Promise<{
+    sucesso: boolean
+    lancamento_id: string
+    parcelas: Array<{
+      numero_parcela: number
+      valor: number
+      data_vencimento: string
+    }>
+  }> {
+    const { data, error } = await db.rpc('criar_parcelamento_nao_cartao_rpc', {
+      p_workspace_id: workspaceId,
+      p_tipo: dados.tipo,
+      p_descricao: dados.descricao,
+      p_valor_total: Number(dados.valor_total),
+      p_data_primeira: dados.data_primeira,
+      p_quantidade: Number(dados.quantidade),
+      p_meio_pagamento_tipo: dados.meio_pagamento_tipo,
+      p_conta_id: dados.meio_pagamento_tipo === 'CONTA' ? dados.conta_id || null : null,
+      p_meio_pagamento_id:
+        dados.meio_pagamento_tipo === 'DINHEIRO' ? dados.meio_pagamento_id || null : null,
+      p_categoria_id: dados.categoria_id || null,
+      p_subcategoria_id: dados.subcategoria_id || null,
+      p_observacao: dados.observacao || null,
+      p_primeira_paga: Boolean(dados.primeira_paga),
+      p_user_id: userId || null,
+    })
+
+    if (error) {
+      throw new Error(
+        error.message ||
+          'Não foi possível criar o parcelamento — verifique os dados e tente novamente.',
+      )
+    }
+
+    const res = (data || {}) as Record<string, unknown>
+    if (res.sucesso === false) {
+      throw new Error(String(res.mensagem || 'Falha ao criar o parcelamento.'))
+    }
+
+    return {
+      sucesso: true,
+      lancamento_id: String(res.lancamento_id || ''),
+      parcelas: Array.isArray(res.parcelas)
+        ? (res.parcelas as Array<{
+            numero_parcela: number
+            valor: number
+            data_vencimento: string
+          }>)
+        : [],
+    }
+  },
+
+  // CF2 — Efetiva o pagamento de UMA parcela não-cartão via RPC idempotente.
+  // CARTEIRA: insere lançamento único pago (idempotente por chave da parcela).
+  // CONTA: insere movimentacoes_conta e persiste o saldo (contas.saldo_atual).
+  // Chamar sempre com o id da LINHA em public.parcelas (não o id do pai).
+  async efetivarPagamentoParcela(
+    workspaceId: string,
+    parcelaId: string,
+    dataPagamento: string,
+    userId?: string,
+  ): Promise<{
+    sucesso: boolean
+    ja_paga: boolean
+    lancamento_efetivado: string | null
+    movimentacao_id: string | null
+  }> {
+    const { data, error } = await db.rpc('efetivar_pagamento_parcela_rpc', {
+      p_workspace_id: workspaceId,
+      p_parcela_id: parcelaId,
+      p_data_pagamento: dataPagamento,
+      p_user_id: userId || null,
+    })
+
+    if (error) {
+      throw new Error(
+        error.message || 'Não foi possível registrar o pagamento da parcela — tente novamente.',
+      )
+    }
+
+    const res = (data || {}) as Record<string, unknown>
+    if (res.sucesso === false) {
+      throw new Error(String(res.mensagem || 'Falha ao registrar o pagamento da parcela.'))
+    }
+
+    return {
+      sucesso: true,
+      ja_paga: Boolean(res.ja_paga),
+      lancamento_efetivado: (res.lancamento_efetivado as string | null) || null,
+      movimentacao_id: (res.movimentacao_id as string | null) || null,
+    }
+  },
+
+  // CF2 — Desfaz a efetivação da ÚLTIMA parcela paga do parcelamento não-cartão
+  // (toggle pago → pendente). CARTEIRA: soft delete do lançamento efetivado.
+  // CONTA: remove a movimentacoes_conta da parcela e reverte o saldo persistido.
+  // A RPC recebe o id do PAI (lancamento_pai_id do parcelamento).
+  async desfazerEfetivacaoParcela(
+    workspaceId: string,
+    lancamentoPaiId: string,
+    userId?: string,
+  ): Promise<{
+    sucesso: boolean
+    ja_no_estado?: boolean
+    numero_parcela?: number
+  }> {
+    const { data, error } = await db.rpc('desfazer_efetivacao_parcela_rpc', {
+      p_workspace_id: workspaceId,
+      p_pai_id: lancamentoPaiId,
+      p_user_id: userId || null,
+    })
+
+    if (error) {
+      throw new Error(
+        error.message || 'Não foi possível desfazer o pagamento da parcela — tente novamente.',
+      )
+    }
+
+    const res = (data || {}) as Record<string, unknown>
+    if (res.sucesso === false) {
+      throw new Error(String(res.mensagem || 'Falha ao desfazer o pagamento da parcela.'))
+    }
+
+    return {
+      sucesso: true,
+      ja_no_estado: Boolean(res.ja_no_estado),
+      numero_parcela:
+        res.numero_parcela !== undefined && res.numero_parcela !== null
+          ? Number(res.numero_parcela)
+          : undefined,
+    }
+  },
+
   // Build 5: Fixo / Recorrente - Exclusão por escopo delegada para a RPC atômica idempotente com proteção de pagos
   async excluirFixoComEscopo(
     lancamentoId: string,
