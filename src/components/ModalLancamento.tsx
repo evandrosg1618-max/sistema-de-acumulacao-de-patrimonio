@@ -235,6 +235,13 @@ export function ModalLancamento({
 
   // Parcelamento (Build 3 e Build 5)
   const [quantidadeParcelas, setQuantidadeParcelas] = useState<number>(1)
+  // CF2-parte 3b-1 — vencimento da 1ª parcela do parcelado em CONTA/carteira
+  // (design CF2: OBRIGATÓRIO). Em cartão o campo não aparece (fluxo intocado).
+  const [dataPrimeiraParcela, setDataPrimeiraParcela] = useState<string>('')
+  const [erroDataPrimeiraParcela, setErroDataPrimeiraParcela] = useState<string | null>(null)
+  // CF2-parte 3b-1 — o meio é cartão? (pagoComDestino vazio = ainda não escolhido;
+  // sem cartão, o campo aparece e a RPC vai reclamar da falta do meio, como já faz)
+  const meioEhCartao = pagoComDestino.startsWith('cartao:')
 
   // Build 5: Opções de Recorrência / Repetição (Fixo vs Parcelado)
   // Inicialmente oculto atrás do ícone de repetição
@@ -503,6 +510,17 @@ export function ModalLancamento({
       setObservacao(initialData.observacao || '')
       // Se for lançamento com parcelas, limpa eventual sufixo '(x/y)' do título
       const descLimpa = (initialData.descricao || '').replace(/\s*\(\d+\/\d+\)$/, '').trim()
+      // CF2-parte 3b-1 — em edição de parcelado conta/carteira a 1ª parcela já
+      // nasceu com vencimento (RPC CF2): o campo nasce com ela para o usuário ver.
+      setDataPrimeiraParcela(
+        initialData.meio_pagamento_tipo !== 'CARTAO' &&
+          (initialData.regime === 'parcelado' ||
+            Boolean(initialData.lancamento_pai_id) ||
+            (initialData.quantidade_parcelas || initialData.total_parcelas || 0) > 1)
+          ? initialData.data || getTodayDateString()
+          : '',
+      )
+      setErroDataPrimeiraParcela(null)
       setDescricao(descLimpa)
       setQuantidadeParcelas(initialData.total_parcelas || initialData.quantidade_parcelas || 1)
       if (initialData.regime === 'fixo' || initialData.serie_id) {
@@ -565,6 +583,8 @@ export function ModalLancamento({
       setPago(guardModoCapturaPago(true))
       setObservacao('')
       setQuantidadeParcelas(1)
+      setDataPrimeiraParcela('')
+      setErroDataPrimeiraParcela(null)
       setMostrarOpcoesRepeticao(false)
       // Requisito: botões "Lançamento fixo" e "Lançamento parcelado" iniciam desmarcados ao abrir o painel
       setModoRepeticao('nenhum')
@@ -980,6 +1000,22 @@ export function ModalLancamento({
       }
     }
 
+    // CF2-parte 3b-1 — OBRIGATORIEDADE (design CF2): parcelado em CONTA/carteira
+    // (DINHEIRO) só grava com a data de vencimento da 1ª parcela preenchida.
+    const ehParceladoNaoCartao = modoRepeticao === 'parcelado' && meioFinal !== 'CARTAO'
+    if (ehParceladoNaoCartao && !dataPrimeiraParcela) {
+      setErroDataPrimeiraParcela(
+        'Informe a data de vencimento da 1ª parcela para gravar o parcelamento.',
+      )
+      toast({
+        title: 'Data de vencimento obrigatória',
+        description: 'Informe a data de vencimento da 1ª parcela para gravar o parcelamento.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setErroDataPrimeiraParcela(null)
+
     setSalvando(true)
     try {
       const payload = {
@@ -1023,6 +1059,8 @@ export function ModalLancamento({
         regime:
           modoRepeticao === 'fixo' ? 'fixo' : modoRepeticao === 'parcelado' ? 'parcelado' : 'unico',
         quantidade_parcelas: modoRepeticao === 'parcelado' ? quantidadeParcelas : 1,
+        // CF2-parte 3b-1 — vencimento da 1ª parcela (rota CF2 no sap.ts.create)
+        data_primeira_parcela: ehParceladoNaoCartao ? dataPrimeiraParcela : null,
         modalidade_saida: tipo === 'despesa' ? modalidadeSaida : 'compra_propria',
         valor_proprio: valorProprioFinal,
         valor_terceiros: valorTerceirosFinal,
@@ -1068,6 +1106,8 @@ export function ModalLancamento({
       if (criarOutro) {
         setDescricao('')
         setValor('')
+        setDataPrimeiraParcela('')
+        setErroDataPrimeiraParcela(null)
         setObservacao('')
         setQuantidadeParcelas(1)
         setModoRepeticao('nenhum')
@@ -2073,6 +2113,41 @@ export function ModalLancamento({
                           carteira (DINHEIRO): a 1ª parcela nasce conforme o toggle
                           "Lançamento pago" e as demais pendentes; em carteira o
                           saldo é derivado dos lançamentos (sem mov. de conta). */}
+
+                      {/* CF2-parte 3b-1 — Vencimento da 1ª parcela: OBRIGATÓRIO
+                        no parcelado de CONTA/carteira (design CF2). Em cartão o
+                        campo não aparece — as parcelas nascem na fatura. */}
+                      {!meioEhCartao && (
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="lan-data-primeira-parc"
+                            className="text-xs font-semibold text-slate-700"
+                          >
+                            Data de vencimento da 1ª parcela *
+                          </Label>
+                          <Input
+                            id="lan-data-primeira-parc"
+                            type="date"
+                            value={dataPrimeiraParcela}
+                            onChange={(e) => {
+                              setDataPrimeiraParcela(e.target.value)
+                              if (e.target.value) setErroDataPrimeiraParcela(null)
+                            }}
+                            className="h-9 text-xs bg-white"
+                            aria-required="true"
+                            aria-invalid={Boolean(erroDataPrimeiraParcela) || undefined}
+                          />
+                          {erroDataPrimeiraParcela ? (
+                            <p className="text-[11px] font-semibold text-rose-600">
+                              {erroDataPrimeiraParcela}
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-slate-500">
+                              Vencimento da 1ª parcela; as demais vencem mês a mês, em consecutivos.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

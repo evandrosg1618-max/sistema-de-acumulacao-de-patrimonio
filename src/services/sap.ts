@@ -3303,6 +3303,13 @@ export const lancamentoService = {
      * são gravados dentro da editar_lancamento_atomico_rpc.)
      */
     transferencia_meios_pagamento?: { origem: string | null; destino: string | null } | null
+    /**
+     * CF2-parte 3b-1 — vencimento da 1ª parcela do parcelado em conta/carteira
+     * (design CF2: OBRIGATÓRIO). Quando informado, a criação é ROTEADA pela RPC
+     * atômica criar_parcelamento_nao_cartao_rpc (pai guarda o Valor Total). Em
+     * cartão, sem data ou nos demais regimes o fluxo anterior segue intocado.
+     */
+    data_primeira_parcela?: string | null
   }): Promise<any> {
     // T2 — IDEMPOTÊNCIA: se já existe lançamento com esta chave, devolve-o
     // SEM criar cópia (retry de importação de captura nunca duplica).
@@ -3633,6 +3640,41 @@ export const lancamentoService = {
       })
 
       return lanc
+    }
+
+    // ==========================================
+    // CF2-parte 3b-1 — ROTEAMENTO DO PARCELADO CONTA/CARTEIRA:
+    // com meio CONTA ou DINHEIRO (carteira) e data de vencimento da 1ª parcela,
+    // a criação vai pela função client criarParcelamentoNaoCartao (RPC atômica
+    // criar_parcelamento_nao_cartao_rpc: pai guarda o Valor Total, parcelas
+    // geradas no banco, 1ª paga repassada). Sem data (chamadores antigos) ou em
+    // CARTÃO o fluxo abaixo segue EXATAMENTE como antes — sem regressão.
+    if (
+      ehParcelado &&
+      dados.meio_pagamento_tipo !== 'CARTAO' &&
+      (dados.tipo === 'despesa' || dados.tipo === 'receita') &&
+      dados.data_primeira_parcela
+    ) {
+      const resParc = await this.criarParcelamentoNaoCartao(
+        dados.workspace_id,
+        {
+          tipo: dados.tipo,
+          descricao: dados.descricao.trim(),
+          valor_total: valorNum,
+          data_primeira: dados.data_primeira_parcela,
+          quantidade: qtdParcelas,
+          meio_pagamento_tipo: dados.meio_pagamento_tipo as 'CONTA' | 'DINHEIRO',
+          conta_id: dados.meio_pagamento_tipo === 'CONTA' ? dados.conta_origem_id || null : null,
+          meio_pagamento_id:
+            dados.meio_pagamento_tipo === 'DINHEIRO' ? dados.meio_pagamento_id || null : null,
+          categoria_id: dados.categoria_id || null,
+          subcategoria_id: dados.subcategoria_id || null,
+          observacao: dados.observacao || null,
+          primeira_paga: dados.status_pagamento === 'pago',
+        },
+        dados.created_by,
+      )
+      return { ...resParc, id: resParc.lancamento_id } as any
     }
 
     // ==========================================
