@@ -170,11 +170,9 @@ export default function ContasPage() {
     setNomeCarteira(m.nome || '')
     setIconeCarteira(m.icone || 'wallet')
     setCorCarteira(m.cor || '#10B981')
-    setValorInicialCarteira(
-      m.valor_inicial !== undefined && m.valor_inicial !== null
-        ? String(m.valor_inicial).replace('.', ',')
-        : '0,00',
-    )
+    // CF1-c — campo "Valor inicial" não existe na edição (só na criação);
+    // o valor é zerado para nunca vazar para o próximo cadastro.
+    setValorInicialCarteira('0,00')
     setModalCarteiraOpen(true)
   }
 
@@ -332,8 +330,10 @@ export default function ContasPage() {
     }
   }
 
-  // C1 — salvar carteira (criar/editar). O saldo inicial só é gravado na criação;
-  // na edição ele pode ser corrigido (mesma regra do modal da Página Inicial).
+  // C1 — salvar carteira (criar/editar). CF1-c: "Valor inicial" existe APENAS na
+  // criação (o campo nem aparece na edição); o caminho para mudar saldo de
+  // carteira já cadastrada é "Ajustar Saldo da Carteira" (Central de Ajustes) —
+  // a edição NUNCA escreve valor_inicial.
   const handleSalvarCarteira = async () => {
     if (!wsId) return
     const formNome = nomeCarteira.trim()
@@ -353,7 +353,6 @@ export default function ContasPage() {
             nome: formNome,
             icone: iconeCarteira,
             cor: corCarteira,
-            valor_inicial: saldoNumerico,
           },
           user?.id,
         )
@@ -1110,26 +1109,31 @@ export default function ContasPage() {
                 />
               </div>
 
-              <div>
-                <Label
-                  htmlFor="carteira-valor-inicial"
-                  className="text-xs font-semibold text-slate-700"
-                >
-                  Valor inicial (R$)
-                </Label>
-                <Input
-                  id="carteira-valor-inicial"
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  value={valorInicialCarteira}
-                  onChange={(e) => setValorInicialCarteira(e.target.value.replace(/\./g, ','))}
-                  className="mt-1"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Quanto há em espécie hoje. Valores negativos podem ser digitados com sinal de
-                  menos (ex: -50,00).
-                </p>
-              </div>
+              {/* CF1-c — campo "Valor inicial" SÓ na criação: na edição de carteira
+                  já cadastrada o caminho para mudar saldo é "Ajustar Saldo da
+                  Carteira" (Central de Ajustes), que vive neste mesmo modal. */}
+              {!editCarteira && (
+                <div>
+                  <Label
+                    htmlFor="carteira-valor-inicial"
+                    className="text-xs font-semibold text-slate-700"
+                  >
+                    Valor inicial (R$)
+                  </Label>
+                  <Input
+                    id="carteira-valor-inicial"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    value={valorInicialCarteira}
+                    onChange={(e) => setValorInicialCarteira(e.target.value.replace(/\./g, ','))}
+                    className="mt-1"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Quanto há em espécie hoje. Valores negativos podem ser digitados com sinal de
+                    menos (ex: -50,00).
+                  </p>
+                </div>
+              )}
 
               {/* Mesmo seletor da Página Inicial / Categorias (B2) */}
               <SeletorVisualIconeCor

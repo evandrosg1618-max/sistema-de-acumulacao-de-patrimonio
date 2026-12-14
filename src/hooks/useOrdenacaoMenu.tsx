@@ -141,17 +141,20 @@ export function useOrdenacaoMenu<T extends ItemComOrdem>({
   // ressincronização não roda e ordemLocal fica com objetos VELHOS — os cards
   // mostravam o saldo antigo até o F5 (consolidado atualizava, card não).
   // Correção: quando a ordem local já está ativa, re-mapeia cada item para o
-  // objeto FRESCO da lista (a ordem do usuário é preservada; só o conteúdo é
-  // atualizado). Sem arraste em curso a fonte é a lista inteira mesmo.
-  const conteudoAssinatura = lista
-    .map((i) => `${i.id}:${String((i as any).saldo_atual ?? '')}`)
-    .join('|')
+  // objeto FRESCO da lista — preservando JUNTAS as duas coisas: conteúdo fresco
+  // E a ordem LOCAL do arraste (o re-map da 0.0.254 copiava o objeto inteiro,
+  // inclusive a `ordem` VELHA do banco — a escrita do soltar é em background e
+  // nada recarrega — e `listaExibida` ordena por `ordem`, revertendo o arraste:
+  // regressão CF1-c). Sem arraste em curso a fonte é a lista inteira mesmo.
+  const conteudoAssinatura = lista.map((i) => `${i.id}:${JSON.stringify(i)}`).join('|')
   useEffect(() => {
     if (arrastandoId || ordemLocal.length === 0) return
     setOrdemLocal((atual) =>
       atual.map((it) => {
         const fresco = lista.find((l) => l.id === it.id)
-        return fresco && fresco !== it ? fresco : it
+        // A `ordem` do item local (renumerada ao soltar o arraste) SEMPRE vence:
+        // só o conteúdo é atualizado com o objeto fresco.
+        return fresco && fresco !== it ? { ...fresco, ordem: it.ordem } : it
       }),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
