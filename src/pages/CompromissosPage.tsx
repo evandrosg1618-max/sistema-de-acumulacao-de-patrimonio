@@ -23,7 +23,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogHeader,
- DialogTitle,
+  DialogTitle,
 } from '@/components/ui/dialog'
 import {
   Select,
@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
+import { meioPagamentoService } from '@/services/sap'
 import { formatMoneyBRL, getCurrentAnoMes } from '@/lib/formatters'
 import { useScrollRestauracaoMenu } from '@/hooks/useScrollRestauracaoMenu'
 
@@ -92,9 +93,7 @@ function partesData(iso: string): { y: number; m: number; d: number } {
 function formatarDataGrupo(iso: string): string {
   const { y, m, d } = partesData(iso)
   const dt = new Date(y, m - 1, d)
-  const semana = dt
-    .toLocaleDateString('pt-BR', { weekday: 'short' })
-    .replace('.', '')
+  const semana = dt.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
   const capitalizado = semana.charAt(0).toUpperCase() + semana.slice(1)
   return `${capitalizado}, ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`
 }
@@ -186,11 +185,9 @@ export default function CompromissosPage() {
           .is('deleted_at', null)
           .eq('ativa', true)
           .order('ordem', { ascending: true, nullsFirst: false }),
-        db
-          .from('meios_pagamento')
-          .select('id, nome, tipo, conta_id, cartao_id, valor_inicial, ativo')
-          .eq('workspace_id', wsId)
-          .eq('ativo', true),
+        // CF3-v2 fix — carteiras com saldo derivado (mesma fórmula da Central de
+        // Ajustes e da RPC de ajuste), não o valor_inicial cru.
+        meioPagamentoService.listDinheiroComSaldo(wsId),
         db
           .from('cartoes')
           .select('id, nome, cor, ativo')
@@ -205,10 +202,11 @@ export default function CompromissosPage() {
       const parcelas = (parcQ.data as any[]) || []
       const faturasMes = (fatQ.data as FaturaLinha[]) || []
       const listaContas = (contasQ.data as any[]) || []
-      const meios = (meiosQ.data as any[]) || []
+      const meios = (meiosQ as any[]) || []
       const cartoes = (cartoesQ.data as any[]) || []
 
-      const carteirasMes = meios.filter((m) => m.tipo === 'DINHEIRO')
+      // listDinheiroComSaldo já devolve só carteiras (DINHEIRO) ativas, com saldo_atual
+      const carteirasMes = meios
       const nomeContaPorId: Record<string, string> = {}
       for (const c of listaContas) nomeContaPorId[c.id] = c.nome
       const nomeCarteiraPorId: Record<string, string> = {}
@@ -249,9 +247,7 @@ export default function CompromissosPage() {
             'Origem'
           const destino =
             nomeContaPorId[l.conta_destino_id] ||
-            (l.meio_pagamento_destino_id
-              ? nomeCarteiraPorId[l.meio_pagamento_destino_id]
-              : null) ||
+            (l.meio_pagamento_destino_id ? nomeCarteiraPorId[l.meio_pagamento_destino_id] : null) ||
             (l.meio_pagamento_id && !l.conta_destino_id
               ? nomeCarteiraPorId[l.meio_pagamento_id]
               : null) ||
@@ -260,7 +256,8 @@ export default function CompromissosPage() {
         }
         if (l.meio_pagamento_id) {
           return {
-            label: nomeCarteiraPorId[l.meio_pagamento_id] || nomeContaPorId[l.meio_pagamento_id] || '—',
+            label:
+              nomeCarteiraPorId[l.meio_pagamento_id] || nomeContaPorId[l.meio_pagamento_id] || '—',
             ids,
           }
         }
@@ -479,8 +476,7 @@ export default function CompromissosPage() {
     month: 'long',
     year: 'numeric',
   })
-  const rotuloMesCap =
-    rotuloMes.charAt(0).toUpperCase() + rotuloMes.slice(1)
+  const rotuloMesCap = rotuloMes.charAt(0).toUpperCase() + rotuloMes.slice(1)
 
   const saldosContas = useMemo(
     () => [
@@ -488,7 +484,7 @@ export default function CompromissosPage() {
       ...carteiras.map((c) => ({
         id: c.id,
         nome: c.nome,
-        saldo: Number(c.valor_inicial || 0),
+        saldo: Number(c.saldo_atual || 0),
       })),
     ],
     [contas, carteiras],
@@ -504,7 +500,8 @@ export default function CompromissosPage() {
             Compromissos Financeiros
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Somente leitura — pagar, editar e excluir chegam na CF4. Data do compromisso = vencimento.
+            Somente leitura — pagar, editar e excluir chegam na CF4. Data do compromisso =
+            vencimento.
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -600,8 +597,7 @@ export default function CompromissosPage() {
               Saídas: <strong>{formatMoneyBRL(resumo.prevSaidas)}</strong>
             </p>
             <p className={resumo.prevResultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-              Resultado:{' '}
-              <strong>{formatMoneyBRL(resumo.prevResultado)}</strong>
+              Resultado: <strong>{formatMoneyBRL(resumo.prevResultado)}</strong>
             </p>
           </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 space-y-1">
@@ -615,8 +611,7 @@ export default function CompromissosPage() {
               Saídas: <strong>{formatMoneyBRL(resumo.efeSaidas)}</strong>
             </p>
             <p className={resumo.efeResultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-              Resultado:{' '}
-              <strong>{formatMoneyBRL(resumo.efeResultado)}</strong>
+              Resultado: <strong>{formatMoneyBRL(resumo.efeResultado)}</strong>
             </p>
           </div>
         </CardContent>
@@ -809,8 +804,7 @@ export default function CompromissosPage() {
               Compromissos
             </span>
             <span className="text-[11px] text-slate-400">
-              ({itensFiltrados.length}{' '}
-              {itensFiltrados.length === 1 ? 'registro' : 'registros'})
+              ({itensFiltrados.length} {itensFiltrados.length === 1 ? 'registro' : 'registros'})
             </span>
           </div>
           <div className="flex items-center gap-1 bg-slate-100/80 p-0.5 rounded-lg border border-slate-200/60">
@@ -884,9 +878,8 @@ export default function CompromissosPage() {
                         : isReceita
                           ? '#10B981'
                           : '#0F766E')
-                  const iconeId =
-                    i.tipo === 'fatura' ? 'credit-card' : i.subcategoriaIcone || 'tag'
-                   return (
+                  const iconeId = i.tipo === 'fatura' ? 'credit-card' : i.subcategoriaIcone || 'tag'
+                  return (
                     <div
                       key={i.idChave}
                       role="button"
@@ -904,14 +897,14 @@ export default function CompromissosPage() {
                       <div className="flex items-start gap-3 min-w-0 pr-2">
                         <div
                           className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 mt-0.5 shadow-2xs"
-                           style={{ backgroundColor: corIcone }}
-                         >
+                          style={{ backgroundColor: corIcone }}
+                        >
                           {isTransf ? (
                             <ArrowLeftRight className="w-4 h-4" />
                           ) : (
                             renderIconePorId(iconeId, 'w-4 h-4')
                           )}
-                         </div>
+                        </div>
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-900 truncate">
                             {i.descricao}
@@ -1041,34 +1034,35 @@ export default function CompromissosPage() {
                 </>
               )}
 
-              {detalhe.kind === 'parcela' && (() => {
-                const pai = (detalhe.detalhe?.parcela as any) && (detalhe.detalhe as any).lancamento
-                const parcela = detalhe.detalhe?.parcela as any
-                return pai ? (
-                  <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-1">
-                    <p className="font-semibold text-teal-800 text-[11px] uppercase tracking-wider">
-                      Lançamento pai (parcelamento)
-                    </p>
-                    <p className="text-slate-700">
-                      {String((pai as any).descricao)} — Parcela {parcela?.numero_parcela}/
-                      {parcela?.total_parcelas}
-                    </p>
-                    <p className="text-slate-700">
-                      Valor Total do pai:{' '}
-                      <strong>
-                        {formatMoneyBRL(
-                          Number(
-                            ((pai as any).valor_total ??
-                              Number((pai as any).valor) *
-                                Number(parcela?.total_parcelas || 1) ||
-                              0),
-                          ),
-                        )}
-                      </strong>
-                    </p>
-                  </div>
-                ) : null
-              })()}
+              {detalhe.kind === 'parcela' &&
+                (() => {
+                  const pai =
+                    (detalhe.detalhe?.parcela as any) && (detalhe.detalhe as any).lancamento
+                  const parcela = detalhe.detalhe?.parcela as any
+                  return pai ? (
+                    <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-1">
+                      <p className="font-semibold text-teal-800 text-[11px] uppercase tracking-wider">
+                        Lançamento pai (parcelamento)
+                      </p>
+                      <p className="text-slate-700">
+                        {String((pai as any).descricao)} — Parcela {parcela?.numero_parcela}/
+                        {parcela?.total_parcelas}
+                      </p>
+                      <p className="text-slate-700">
+                        Valor Total do pai:{' '}
+                        <strong>
+                          {formatMoneyBRL(
+                            Number(
+                              (pai as any).valor_total != null
+                                ? Number((pai as any).valor_total)
+                                : Number((pai as any).valor) * Number(parcela?.total_parcelas || 1),
+                            ),
+                          )}
+                        </strong>
+                      </p>
+                    </div>
+                  ) : null
+                })()}
 
               {detalhe.kind === 'fixo' && (
                 <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3">
@@ -1101,9 +1095,7 @@ export default function CompromissosPage() {
               {detalhe.tipo === 'transferencia' && (
                 <div className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
                   <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-700 mt-0.5 shrink-0" />
-                  <p className="text-slate-700">
-                    Transferência entre meios — {detalhe.meioLabel}.
-                  </p>
+                  <p className="text-slate-700">Transferência entre meios — {detalhe.meioLabel}.</p>
                 </div>
               )}
             </div>
