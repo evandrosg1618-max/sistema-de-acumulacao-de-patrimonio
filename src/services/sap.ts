@@ -3063,6 +3063,77 @@ export const faturaService = {
 // ----------------------------------------------------
 // BUILD 2: SERVIÇO PRINCIPAL DE LANÇAMENTOS
 // ----------------------------------------------------
+// ==========================================
+// CF3 — Compromissos Financeiros (MÓDULO, somente leitura)
+// Lar das parcelas: compromissos futuros de CONTA/CARTEIRA (CF2) e de CARTÃO
+// (estrutura já existente em public.parcelas). O pai guarda o Valor Total;
+// parcelas = previsto (design CF2 travado). Nenhuma escrita aqui — as ações
+// (toggle pago, editar, excluir) chegam na CF4.
+// ==========================================
+export type CompromissoPai = {
+  id: string
+  descricao: string
+  valor_total: number
+  total_parcelas: number
+  tipo: string
+  meio_pagamento_tipo: string | null
+}
+
+export type CompromissoParcela = {
+  id: string
+  numero_parcela: number
+  total_parcelas: number
+  valor: number
+  data_vencimento: string
+  status: string
+  competencia: string
+  origem: 'CONTA_CARTEIRA' | 'CARTAO'
+  pai: CompromissoPai
+}
+
+export const compromissoService = {
+  // Lista TODAS as parcelas do workspace (RLS: is_member_of_workspace) ordenadas
+  // por data de vencimento; parcelas cujo pai foi excluído são descartadas.
+  async listarParcelas(workspaceId: string): Promise<CompromissoParcela[]> {
+    const { data, error } = await db
+      .from('parcelas')
+      .select(
+        `id, numero_parcela, total_parcelas, valor, data_vencimento, status, competencia, cartao_id,
+         pai:lancamentos!parcelas_lancamento_id_fkey (
+           id, descricao, valor, tipo, meio_pagamento_tipo, total_parcelas, quantidade_parcelas, deleted_at
+         )`,
+      )
+      .eq('workspace_id', workspaceId)
+      .order('data_vencimento', { ascending: true })
+      .order('numero_parcela', { ascending: true })
+
+    if (error) {
+      throw new Error(error.message || 'Erro ao carregar os compromissos.')
+    }
+
+    return ((data as any[]) || [])
+      .filter((row) => row.pai && !row.pai.deleted_at)
+      .map((row) => ({
+        id: row.id,
+        numero_parcela: row.numero_parcela,
+        total_parcelas: row.total_parcelas,
+        valor: Number(row.valor),
+        data_vencimento: row.data_vencimento,
+        status: row.status,
+        competencia: row.competencia,
+        origem: row.cartao_id ? ('CARTAO' as const) : ('CONTA_CARTEIRA' as const),
+        pai: {
+          id: row.pai.id,
+          descricao: row.pai.descricao,
+          valor_total: Number(row.pai.valor),
+          total_parcelas: row.pai.total_parcelas || row.total_parcelas,
+          tipo: row.pai.tipo,
+          meio_pagamento_tipo: row.pai.meio_pagamento_tipo,
+        },
+      }))
+  },
+}
+
 export const lancamentoService = {
   // BUILD 5 (SAP-5 BLOCO 2): Cálculo do Regime de Competência Integral via RPC no banco
   async calcularCompetenciaIntegral(

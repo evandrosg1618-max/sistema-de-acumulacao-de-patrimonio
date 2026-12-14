@@ -554,7 +554,7 @@ export default function ContasPage() {
       {/* Top Header */}
       <div className="border-b border-slate-200 pb-4">
         <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
-          Minhas Contas/Carteira
+          Bancos & Carteiras
         </h1>
       </div>
 

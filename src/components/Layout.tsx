@@ -23,6 +23,7 @@ import {
   Sparkles,
   Calculator,
   Upload,
+  CalendarClock,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -95,7 +96,8 @@ export default function Layout() {
   // Menus principais da Topbar Organizze
   const topNavTabs = [
     { label: 'Visão Geral', path: '/' },
-    { label: 'Contas', path: '/contas' },
+    { label: 'Bancos & Carteiras', path: '/contas' },
+    { label: 'Compromissos', path: '/compromissos' },
     { label: 'Cartões', path: '/cartoes' },
     { label: 'Capturar / Importar', path: '__capturar-importar__' },
     { label: 'Orçamento', path: '/orcamento' },
@@ -106,8 +108,10 @@ export default function Layout() {
   ]
 
   // Subitens / Cadastros desktop: Lançamentos substitui Meios de Pagamento
+  // CF3 — item "Compromissos Financeiros": lar das parcelas (somente leitura).
   const cadastrosDesktopItems = [
-    { label: 'Minhas Contas', path: '/contas', icon: Wallet },
+    { label: 'Bancos & Carteiras', path: '/contas', icon: Wallet },
+    { label: 'Compromissos Financeiros', path: '/compromissos', icon: CalendarClock },
     { label: 'Meus Cartões', path: '/cartoes', icon: CreditCard },
     { label: 'Importar Fatura', path: '/importar-fatura', icon: Upload, abreModalCapturar: true },
     { label: 'Lançamentos', path: '/lancamentos', icon: ArrowLeftRight },
@@ -118,7 +122,8 @@ export default function Layout() {
 
   // Subitens do drawer mobile: mantém Meios de Pagamento E Lançamentos
   const cadastrosMobileItems = [
-    { label: 'Minhas Contas', path: '/contas', icon: Wallet },
+    { label: 'Bancos & Carteiras', path: '/contas', icon: Wallet },
+    { label: 'Compromissos Financeiros', path: '/compromissos', icon: CalendarClock },
     { label: 'Meus Cartões', path: '/cartoes', icon: CreditCard },
     { label: 'Lançamentos', path: '/lancamentos', icon: ArrowLeftRight },
     { label: 'Calculadora Pix × Cartão', path: '/calculadora', icon: Calculator },
@@ -407,7 +412,19 @@ export default function Layout() {
               }
             >
               <Wallet className="w-3.5 h-3.5" />
-              <span>Minhas Contas</span>
+              <span>Bancos & Carteiras</span>
+            </NavLink>
+
+            <NavLink
+              to="/compromissos"
+              className={({ isActive }) =>
+                `flex items-center gap-1.5 transition font-medium ${
+                  isActive ? 'text-teal-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+                }`
+              }
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              <span>Compromissos</span>
             </NavLink>
 
             <NavLink

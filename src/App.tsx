@@ -11,6 +11,7 @@ import Settings from './pages/Settings'
 import Auditoria from './pages/Auditoria'
 import Usuarios from './pages/Usuarios'
 import ContasPage from './pages/ContasPage'
+import CompromissosPage from './pages/CompromissosPage'
 import CartoesPage from './pages/CartoesPage'
 import MeiosPagamentoPage from './pages/MeiosPagamentoPage'
 import CategoriasPage from './pages/CategoriasPage'
@@ -125,11 +126,13 @@ const AppRoutes = () => {
 
         {/* Build 1: Cadastros Essenciais Reais (CRUDs completos conectados ao Supabase) */}
         {/* Build C1 — a edição/ajuste/conciliação da carteira acontece DENTRO de
-          Minhas Contas/Carteira: o modal da carteira vive no Index (Página Inicial)
+          Bancos & Carteiras: o modal da carteira vive no Index (Página Inicial)
           e é acionado via prop ao voltar da rota. */}
         {/* C1-parte 2 — a edição/ajuste/exclusão da carteira acontece DENTRO de
-            Minhas Contas/Carteira (modal próprio da tela). */}
+            Bancos & Carteiras (modal próprio da tela). */}
         <Route path="/contas" element={<ContasPage />} />
+        {/* CF3 — lar das parcelas: Compromissos Financeiros (somente leitura) */}
+        <Route path="/compromissos" element={<CompromissosPage />} />
         <Route path="/cartoes" element={<CartoesPage />} />
         <Route
           path="/importar-fatura"

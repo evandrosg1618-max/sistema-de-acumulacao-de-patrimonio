@@ -1465,11 +1465,11 @@ export default function CartoesPage() {
                 <button
                   type="button"
                   className="flex items-center gap-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-blue-700 transition rounded-md px-1 py-0.5 -mx-1 hover:bg-blue-50/60 text-left"
-                  aria-label="Selecionar contas do card Minhas Contas"
+                  aria-label="Selecionar contas do card Bancos & Carteiras"
                   title="Selecionar contas"
                 >
                   <Landmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>Minhas Contas</span>
+                  <span>Bancos & Carteiras</span>
                   <Filter className="w-3 h-3 text-slate-400 shrink-0" />
                 </button>
               </PopoverTrigger>
@@ -1478,7 +1478,7 @@ export default function CartoesPage() {
                 className="w-72 p-3 bg-white border-slate-200 shadow-lg"
               >
                 <div className="text-xs font-bold text-slate-700 pb-2 border-b border-slate-100">
-                  Contas do card Minhas Contas
+                  Contas do card Bancos & Carteiras
                 </div>
                 {contas.length === 0 ? (
                   <p className="py-3 text-xs text-slate-400 text-center">

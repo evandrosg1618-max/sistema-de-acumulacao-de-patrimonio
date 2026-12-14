@@ -1743,7 +1743,7 @@ export function ModalLancamento({
                             deixa de ser item selecionável. Prefill legado tratado
                             no efeito de inicialização (linha ~435). */}
                           {/* C1-parte 3b — carteiras individuais cadastradas em
-                            Minhas Contas, com ícone/cor próprios (mesmo visual do
+                            Bancos & Carteiras, com ícone/cor próprios (mesmo visual do
                             card). Arquivadas não aparecem (carteirasAtivas). */}
                           {carteirasAtivas.map((carteira) => (
                             <SelectItem

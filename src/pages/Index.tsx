@@ -1233,7 +1233,7 @@ export default function Index() {
                       aria-label="Filtrar contas exibidas no card"
                       title="Filtrar contas exibidas"
                     >
-                      <span>Minhas contas</span>
+                      <span>Bancos & Carteiras</span>
                       <Filter className="w-3.5 h-3.5 text-slate-400" />
                     </button>
                   </PopoverTrigger>
@@ -1411,7 +1411,7 @@ export default function Index() {
                       size="sm"
                       className="text-xs text-emerald-700 border-emerald-200 bg-emerald-50 hover:bg-emerald-100"
                     >
-                      Cadastrar em Minhas Contas/Carteira
+                      Cadastrar em Bancos & Carteiras
                     </Button>
                   </Link>
                 </div>
