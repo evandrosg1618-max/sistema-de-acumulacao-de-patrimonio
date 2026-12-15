@@ -415,7 +415,7 @@ export default function CompromissosPage() {
     // de Lançamentos). É a MESMA função da aba Lançamentos: soma só quem afeta
     // resultado e entra o parcelado pelo PAI (na Data), nunca pelas parcelas.
     lancamentoService
-      .calcularCompetenciaIntegral(wsId, inicio, fim)
+      .calcularCompetenciaIntegral(wsId, janela.inicio, janela.fim)
       .then((res) => {
         if (vivo) {
           setResumoIntegral(res)
