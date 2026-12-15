@@ -46,7 +46,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
-import { meioPagamentoService } from '@/services/sap'
+import { lancamentoService, meioPagamentoService } from '@/services/sap'
 import { formatMoneyBRL, formatAnoMesPT, getCurrentAnoMes } from '@/lib/formatters'
 import { useScrollRestauracaoMenu } from '@/hooks/useScrollRestauracaoMenu'
 
@@ -159,6 +159,14 @@ export default function CompromissosPage() {
   const [busca, setBusca] = useState('')
   const [ordemData, setOrdemData] = useState<'asc' | 'desc'>('desc')
   const [detalhe, setDetalhe] = useState<CompromissoItem | null>(null)
+
+  // CF3-v3b — Resumo do Período na Competência Integral: MESMA RPC da aba
+  // Lançamentos (calcular_regime_competencia_integral_rpc), com a JANELA DESTA
+  // ABA (fórmulas independentes: não lê o filtro de data de Lançamentos). A RPC
+  // já soma apenas quem afeta resultado e entra o PARCELADO pelo PAI (na Data),
+  // nunca pelas parcelas — exatamente o que a homologação pede.
+  const [resumoIntegral, setResumoIntegral] = useState<any | null>(null)
+  const [resumoIntegralErro, setResumoIntegralErro] = useState(false)
 
   useScrollRestauracaoMenu({ pronto: !loading })
 
@@ -403,6 +411,21 @@ export default function CompromissosPage() {
       setLoading(false)
     }
 
+    // CF3-v3b — RPC de Competência Integral com a JANELA DESTA ABA (independente
+    // de Lançamentos). É a MESMA função da aba Lançamentos: soma só quem afeta
+    // resultado e entra o parcelado pelo PAI (na Data), nunca pelas parcelas.
+    lancamentoService
+      .calcularCompetenciaIntegral(wsId, inicio, fim)
+      .then((res) => {
+        if (vivo) {
+          setResumoIntegral(res)
+          setResumoIntegralErro(false)
+        }
+      })
+      .catch(() => {
+        if (vivo) setResumoIntegralErro(true)
+      })
+
     carregar().catch(() => {
       if (vivo) setLoading(false)
     })
@@ -446,6 +469,17 @@ export default function CompromissosPage() {
   // do período por vencimento; efetivado = apenas os pagos. Transferências não
   // somam (entram e saem no mesmo conjunto de contas).
   const resumo = useMemo(() => {
+    if (resumoIntegral) {
+      return {
+        prevEntradas: resumoIntegral.entradas_previstas,
+        prevSaidas: resumoIntegral.saidas_previstas,
+        prevResultado: resumoIntegral.resultado_previsto,
+        efeEntradas: resumoIntegral.entradas_efetivadas,
+        efeSaidas: resumoIntegral.saidas_efetivadas,
+        efeResultado: resumoIntegral.resultado_efetivado,
+      }
+    }
+    // Fallback (RPC indisponível): soma local pelos compromissos da própria janela
     let prevEntradas = 0
     let prevSaidas = 0
     let efeEntradas = 0
@@ -468,7 +502,7 @@ export default function CompromissosPage() {
       efeSaidas,
       efeResultado: efeEntradas - efeSaidas,
     }
-  }, [itens])
+  }, [itens, resumoIntegral])
 
   // Soma dos itens filtrados (transferências não entram no somatório)
   const somaFiltrados = useMemo(() => {
@@ -1324,16 +1358,24 @@ export default function CompromissosPage() {
                         {parcela?.total_parcelas}
                       </p>
                       <p className="text-slate-700">
-                        Valor Total do pai:{' '}
+                        Valor do lançamento pai:{' '}
                         <strong>
                           {formatMoneyBRL(
+                            // CF3-v3b (homologação): o pai guarda o VALOR ORIGINAL do
+                            // lançamento (100,00 em 5x → 100,00). NUNCA multiplicar
+                            // pela quantidade de parcelas (gerava 500,00).
                             Number(
                               (pai as any).valor_total != null
-                                ? Number((pai as any).valor_total)
-                                : Number((pai as any).valor) * Number(parcela?.total_parcelas || 1),
+                                ? (pai as any).valor_total
+                                : (pai as any).valor,
                             ),
                           )}
                         </strong>
+                      </p>
+                      <p className="text-slate-500 text-xs">
+                        {String((pai as any).tipo === 'receita' ? 'Receita' : 'Despesa')} parcelada
+                        em {Number(parcela?.total_parcelas || 1)}x — o pai impacta resultado e
+                        orçamento na Competência Integral, pela Data do lançamento.
                       </p>
                     </div>
                   ) : null

@@ -3219,7 +3219,13 @@ export const lancamentoService = {
     // lançamentos originais, nunca expande parcelas (compra parcelada = 1 linha na tela).
     // Lançamentos de séries recorrentes (serie_id is not null) NUNCA são ocultados, pois cada mês
     // é uma ocorrência válida da série.
-    query = query.or('serie_id.not.is.null,numero_parcela.is.null,numero_parcela.lte.1')
+    // CF3-v3b (homologação): o PAI do parcelado em conta/carteira (CF2, regime
+    // 'parcelado') TEM que aparecer em Lançamentos, na DATA do campo "Data" — é ele
+    // que impacta orçamento e resultado na Competência Integral. As PARCELAS (tabela
+    // parcelas) continuam exclusas daqui: só aparecem em Compromissos Financeiros.
+    query = query.or(
+      'serie_id.not.is.null,numero_parcela.is.null,numero_parcela.lte.1,regime.eq.parcelado',
+    )
     if (filtros.dataEspecifica) {
       query = query.eq('data', filtros.dataEspecifica)
     } else {
