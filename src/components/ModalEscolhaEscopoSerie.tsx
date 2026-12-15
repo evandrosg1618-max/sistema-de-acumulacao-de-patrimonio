@@ -286,8 +286,8 @@ export function ModalEscolhaEscopoSerie({
                   {dataFormatada ? (
                     <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200">
                       <p className="text-xs font-bold text-rose-700 leading-relaxed">
-                        • A data escolhida ({dataFormatada}) será a data inicial das novas
-                        recorrências. Confira se está correta.
+                        • A Data de vencimento da 1ª parcela ({dataFormatada}) será o vencimento
+                        inicial das novas parcelas da série. Confira se está correta.
                       </p>
                     </div>
                   ) : null}
@@ -313,8 +313,8 @@ export function ModalEscolhaEscopoSerie({
                   {dataFormatada ? (
                     <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200">
                       <p className="text-xs font-bold text-rose-700 leading-relaxed">
-                        • A data escolhida ({dataFormatada}) será a data inicial das novas
-                        recorrências. Confira se está correta.
+                        • A Data de vencimento da 1ª parcela ({dataFormatada}) será o vencimento
+                        inicial das novas parcelas da série. Confira se está correta.
                       </p>
                     </div>
                   ) : null}

@@ -510,14 +510,18 @@ export function ModalLancamento({
       setObservacao(initialData.observacao || '')
       // Se for lançamento com parcelas, limpa eventual sufixo '(x/y)' do título
       const descLimpa = (initialData.descricao || '').replace(/\s*\(\d+\/\d+\)$/, '').trim()
-      // CF2-parte 3b-1 — em edição de parcelado conta/carteira a 1ª parcela já
-      // nasceu com vencimento (RPC CF2): o campo nasce com ela para o usuário ver.
+      // CF3-v3b-2 — em edição de parcelado conta/carteira o campo mostra o
+      // VENCIMENTO GRAVADO da 1ª parcela (data_primeira_parcela do pai),
+      // INDEPENDENTE da "Data" do lançamento. Fallback legado: pai sem o campo
+      // gravado segue com a própria data (não regressa a serie antiga).
       setDataPrimeiraParcela(
         initialData.meio_pagamento_tipo !== 'CARTAO' &&
           (initialData.regime === 'parcelado' ||
             Boolean(initialData.lancamento_pai_id) ||
             (initialData.quantidade_parcelas || initialData.total_parcelas || 0) > 1)
-          ? initialData.data || getTodayDateString()
+          ? (initialData as any).data_primeira_parcela?.substring(0, 10) ||
+              initialData.data ||
+              getTodayDateString()
           : '',
       )
       setErroDataPrimeiraParcela(null)
