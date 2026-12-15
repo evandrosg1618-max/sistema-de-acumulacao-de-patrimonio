@@ -3221,11 +3221,13 @@ export const lancamentoService = {
     // é uma ocorrência válida da série.
     // CF3-v3b (homologação): o PAI do parcelado em conta/carteira (CF2, regime
     // 'parcelado') TEM que aparecer em Lançamentos, na DATA do campo "Data" — é ele
-    // que impacta orçamento e resultado na Competência Integral. As PARCELAS (tabela
-    // parcelas) continuam exclusas daqui: só aparecem em Compromissos Financeiros.
-    query = query.or(
-      'serie_id.not.is.null,numero_parcela.is.null,numero_parcela.lte.1,regime.eq.parcelado',
-    )
+    // que impacta orçamento e resultado na Competência Integral. Ele entra AQUI
+    // pelo critério numero_parcela <= 1 (o pai — cartão OU conta/carteira — é
+    // criado com numero_parcela = 1). NÃO usar regime = 'parcelado' como critério
+    // de inclusão: os FILHOS (parcelas 2..N) também são gravados em lancamentos com
+    // regime 'parcelado' e ficariam visíveis na lista. As parcelas continuam
+    // exclusas daqui: só aparecem em Compromissos Financeiros (tabela parcelas).
+    query = query.or('serie_id.not.is.null,numero_parcela.is.null,numero_parcela.lte.1')
     if (filtros.dataEspecifica) {
       query = query.eq('data', filtros.dataEspecifica)
     } else {
