@@ -97,7 +97,7 @@ export default function Layout() {
   const topNavTabs = [
     { label: 'Visão Geral', path: '/' },
     { label: 'Bancos & Carteiras', path: '/contas' },
-    { label: 'Compromissos', path: '/compromissos' },
+    { label: 'Compromissos Financeiros', path: '/compromissos' },
     { label: 'Cartões', path: '/cartoes' },
     { label: 'Capturar / Importar', path: '__capturar-importar__' },
     { label: 'Orçamento', path: '/orcamento' },
@@ -424,7 +424,7 @@ export default function Layout() {
               }
             >
               <CalendarClock className="w-3.5 h-3.5" />
-              <span>Compromissos</span>
+              <span>Compromissos Financeiros</span>
             </NavLink>
 
             <NavLink

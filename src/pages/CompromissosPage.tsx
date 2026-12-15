@@ -5,11 +5,13 @@ import {
   ArrowLeftRight,
   ArrowUp,
   CalendarIcon,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CreditCard,
   Search,
   Wallet,
+  X,
 } from 'lucide-react'
 import { supabase as db } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/use-auth'
@@ -18,6 +20,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Calendar } from '@/components/ui/calendar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { ModalModoVisualizacao, ModoVisualizacao } from '@/components/ModalModoVisualizacao'
+import { toast } from 'sonner'
 import {
   Dialog,
   DialogContent,
@@ -34,7 +47,7 @@ import {
 } from '@/components/ui/select'
 import { renderIconePorId } from '@/components/SeletorVisualIconeCor'
 import { meioPagamentoService } from '@/services/sap'
-import { formatMoneyBRL, getCurrentAnoMes } from '@/lib/formatters'
+import { formatMoneyBRL, formatAnoMesPT, getCurrentAnoMes } from '@/lib/formatters'
 import { useScrollRestauracaoMenu } from '@/hooks/useScrollRestauracaoMenu'
 
 // BUILD CF3-v2 — Tela "Compromissos Financeiros" (réplica de Lançamentos,
@@ -117,11 +130,20 @@ export default function CompromissosPage() {
   const navigate = useNavigate()
   const wsId = currentWorkspace?.workspace_id
 
-  const [competencia, setCompetencia] = useState<string>(getCurrentAnoMes())
-  const [calendarioAberto, setCalendarioAberto] = useState(false)
-  const [anoCalendario, setAnoCalendario] = useState<number>(() =>
-    Number(getCurrentAnoMes().split('-')[0]),
-  )
+  // CF3-v3a — Navegação de período com a MESMA ENGENHARIA de LancamentosPage:
+  // 'mes' | 'hoje' | 'esta_semana' | 'periodo' + dataInicio/dataFim.
+  const [filtroPeriodoTipo, setFiltroPeriodoTipo] = useState<
+    'hoje' | 'esta_semana' | 'este_mes' | 'periodo' | 'mes'
+  >('mes')
+  const [anoMes, setAnoMes] = useState(getCurrentAnoMes())
+  const [dataInicio, setDataInicio] = useState('')
+  const [dataFim, setDataFim] = useState('')
+  const [calendarioPopoverOpen, setCalendarioPopoverOpen] = useState(false)
+
+  // Seletor de Modo de Visualização — mesma janela de Lançamentos. Nesta build só
+  // o Regime de Competência Integral calcula; os demais mantêm o padrão.
+  const [modoVisualizacao, setModoVisualizacao] = useState<ModoVisualizacao>('competencia_integral')
+  const [modalModoVisualizacaoOpen, setModalModoVisualizacaoOpen] = useState(false)
   const [loading, setLoading] = useState(true)
 
   const [itens, setItens] = useState<CompromissoItem[]>([])
@@ -140,6 +162,18 @@ export default function CompromissosPage() {
 
   useScrollRestauracaoMenu({ pronto: !loading })
 
+  // Janela efetiva do período — mesma regra de LancamentosPage: 'mes' usa o mês de
+  // referência (dia 1 a último dia); os demais tipos usam dataInicio/dataFim.
+  const janela = useMemo(() => {
+    if (filtroPeriodoTipo === 'mes' || filtroPeriodoTipo === 'este_mes') {
+      return limitesDoMes(anoMes)
+    }
+    return {
+      inicio: dataInicio || limitesDoMes(anoMes).inicio,
+      fim: dataFim || limitesDoMes(anoMes).fim,
+    }
+  }, [filtroPeriodoTipo, anoMes, dataInicio, dataFim])
+
   // ---------------- CARGA DE DADOS (somente leitura, por workspace) ----------
   useEffect(() => {
     if (!wsId) return
@@ -147,7 +181,8 @@ export default function CompromissosPage() {
     setLoading(true)
 
     const carregar = async () => {
-      const { inicio, fim } = limitesDoMes(competencia)
+      const inicio = janela.inicio
+      const fim = janela.fim
 
       const [lancQ, parcQ, fatQ, contasQ, meiosQ, cartoesQ] = await Promise.all([
         db
@@ -374,7 +409,7 @@ export default function CompromissosPage() {
     return () => {
       vivo = false
     }
-  }, [wsId, competencia])
+  }, [wsId, janela.inicio, janela.fim])
 
   // ---------------- FILTROS -------------------------------------------------
   const opcoesOrigem = useMemo(() => {
@@ -462,21 +497,98 @@ export default function CompromissosPage() {
     return chaves.map((k) => ({ data: k, itens: mapa.get(k)! }))
   }, [itensFiltrados, ordemData])
 
-  // Navegação de período
-  const deslocarMes = (delta: number) => {
-    const [y, m] = competencia.split('-').map(Number)
-    const dt = new Date(y, m - 1 + delta, 1)
-    const novo = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`
-    setCompetencia(novo)
-    setAnoCalendario(dt.getFullYear())
+  // Navegação de período — cópia da engenharia de LancamentosPage: as setas
+  // deslocam o período CONFORME O TIPO DE FILTRO ATUAL:
+  //   hoje        → ±1 dia | esta_semana → ±7 dias (domingo como 1º dia)
+  //   periodo     → desloca AMBAS as datas pelo tamanho do intervalo
+  //   mes         → ±1 mês em anoMes (virada de ano inclusa)
+  const isoDeData = (dt: Date) =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+
+  const navegarMes = (direcao: number) => {
+    if (filtroPeriodoTipo === 'hoje') {
+      if (!dataInicio) return
+      const [y, m, d] = dataInicio.split('-').map(Number)
+      const dt = new Date(y, m - 1, d + direcao)
+      const iso = isoDeData(dt)
+      setDataInicio(iso)
+      setDataFim(iso)
+      return
+    }
+    if (filtroPeriodoTipo === 'esta_semana') {
+      const iniStr =
+        dataInicio ||
+        (() => {
+          const hoje = new Date()
+          const primeiro = new Date(hoje)
+          primeiro.setDate(hoje.getDate() - hoje.getDay())
+          return isoDeData(primeiro)
+        })()
+      const [y, m, d] = iniStr.split('-').map(Number)
+      const novoInicio = new Date(y, m - 1, d + direcao * 7)
+      const novoFim = new Date(novoInicio)
+      novoFim.setDate(novoInicio.getDate() + 6)
+      setDataInicio(isoDeData(novoInicio))
+      setDataFim(isoDeData(novoFim))
+      return
+    }
+    if (filtroPeriodoTipo === 'periodo') {
+      if (!dataInicio || !dataFim) return
+      const [ya, ma, da] = dataInicio.split('-').map(Number)
+      const [yb, mb, db] = dataFim.split('-').map(Number)
+      const dias = Math.round((Date.UTC(yb, mb - 1, db) - Date.UTC(ya, ma - 1, da)) / 86400000) + 1
+      const desloca = (isoStr: string) => {
+        const [y, m, d] = isoStr.split('-').map(Number)
+        return isoDeData(new Date(y, m - 1, d + direcao * dias))
+      }
+      setDataInicio(desloca(dataInicio))
+      setDataFim(desloca(dataFim))
+      return
+    }
+    // 'mes' / 'este_mes': desloca o mês de referência (virada de ano inclusa)
+    const [a, m] = anoMes.split('-').map(Number)
+    const d = new Date(a, m - 1 + direcao, 1)
+    const novoAno = d.getFullYear()
+    const novoMes = String(d.getMonth() + 1).padStart(2, '0')
+    setAnoMes(`${novoAno}-${novoMes}`)
+    setFiltroPeriodoTipo('mes')
   }
 
-  const [yAtual, mAtual] = competencia.split('-').map(Number)
-  const rotuloMes = new Date(yAtual, mAtual - 1, 1).toLocaleDateString('pt-BR', {
-    month: 'long',
-    year: 'numeric',
-  })
-  const rotuloMesCap = rotuloMes.charAt(0).toUpperCase() + rotuloMes.slice(1)
+  const aplicarFiltroRapido = (tipo: 'hoje' | 'esta_semana' | 'este_mes' | 'periodo') => {
+    const hoje = new Date()
+    const hojeStr = hoje.toISOString().slice(0, 10)
+    setFiltroPeriodoTipo(tipo)
+
+    if (tipo === 'hoje') {
+      setDataInicio(hojeStr)
+      setDataFim(hojeStr)
+    } else if (tipo === 'esta_semana') {
+      const diaSemana = hoje.getDay() // 0 = domingo
+      const primeiro = new Date(hoje)
+      primeiro.setDate(hoje.getDate() - diaSemana)
+      const ultimo = new Date(primeiro)
+      ultimo.setDate(primeiro.getDate() + 6)
+      setDataInicio(primeiro.toISOString().slice(0, 10))
+      setDataFim(ultimo.toISOString().slice(0, 10))
+    } else if (tipo === 'este_mes') {
+      setAnoMes(getCurrentAnoMes())
+      setFiltroPeriodoTipo('mes')
+    } else if (tipo === 'periodo') {
+      if (!dataInicio) setDataInicio(hojeStr)
+      if (!dataFim) setDataFim(hojeStr)
+    }
+  }
+
+  // Data atual do período para inicializar o calendário do Popover (como em Lançamentos)
+  const dataReferenciaCalendario = (() => {
+    if (dataInicio) {
+      const [y, m, d] = dataInicio.split('-').map(Number)
+      if (y && m && d) return new Date(y, m - 1, d)
+    }
+    const [y, m] = anoMes.split('-').map(Number)
+    if (y && m) return new Date(y, m - 1, 1)
+    return new Date()
+  })()
 
   const saldosContas = useMemo(
     () => [
@@ -492,130 +604,293 @@ export default function CompromissosPage() {
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-4">
-      {/* 1. CABEÇALHO + NAVEGAÇÃO DE PERÍODO */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-teal-600" />
-            Compromissos Financeiros
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Somente leitura — pagar, editar e excluir chegam na CF4. Data do compromisso =
-            vencimento.
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5">
+      {/* 1. CABEÇALHO */}
+      <div className="py-0.5">
+        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <CalendarIcon className="w-5 h-5 text-teal-600" />
+          Compromissos Financeiros
+        </h1>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Somente leitura — pagar, editar e excluir chegam na CF4. Data do compromisso = vencimento.
+        </p>
+      </div>
+
+      {/* 1.1 NAVEGAÇÃO DE PERÍODO — MESMA ENGENHARIA DE LANÇAMENTOS (CF3-v3a):
+          setas deslocam o período conforme o tipo de filtro; o botão do calendário
+          abre o CALENDÁRIO DE DATAS; o rótulo da competência abre o dropdown
+          Hoje / Esta semana / Este mês / Escolher período (com campos de/até). */}
+      <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-xs font-semibold text-slate-600 mr-1">Período</span>
+
+          {/* Seta anterior */}
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon"
-            aria-label="Mês anterior"
-            onClick={() => deslocarMes(-1)}
+            onClick={() => navegarMes(-1)}
+            className="h-8 w-8 text-slate-700 hover:bg-slate-100 rounded-lg"
+            title="Período anterior"
+            aria-label="Período anterior"
           >
             <ChevronLeft className="w-4 h-4" />
           </Button>
-          <Popover open={calendarioAberto} onOpenChange={setCalendarioAberto}>
+
+          {/* Dropdown com opções de período (idêntico a Lançamentos) */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="px-2.5 py-1 text-xs sm:text-sm font-bold text-slate-800 hover:bg-slate-100 rounded-lg flex items-center gap-1 transition select-none"
+              >
+                <span>
+                  {filtroPeriodoTipo === 'mes'
+                    ? formatAnoMesPT(anoMes)
+                    : filtroPeriodoTipo === 'hoje'
+                      ? (dataInicio || '').split('-').reverse().join('/')
+                      : `${(dataInicio || '').split('-').reverse().join('/')} até ${(dataFim || '').split('-').reverse().join('/')}`}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48 text-xs bg-white border-slate-200">
+              <DropdownMenuItem
+                onClick={() => aplicarFiltroRapido('hoje')}
+                className="cursor-pointer font-medium"
+              >
+                Hoje
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => aplicarFiltroRapido('esta_semana')}
+                className="cursor-pointer font-medium"
+              >
+                Esta semana
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => aplicarFiltroRapido('este_mes')}
+                className="cursor-pointer font-medium"
+              >
+                Este mês
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => aplicarFiltroRapido('periodo')}
+                className="cursor-pointer font-medium"
+              >
+                Escolher período
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Botão do calendário abre o CALENDÁRIO DE DATAS (mesmo componente de Lançamentos) */}
+          <Popover open={calendarioPopoverOpen} onOpenChange={setCalendarioPopoverOpen}>
             <PopoverTrigger asChild>
-              <Button variant="outline" className="min-w-[150px] text-xs font-semibold">
-                <CalendarIcon className="w-3.5 h-3.5 mr-1" />
-                {rotuloMesCap}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-lg"
+                title="Abrir calendário para escolher data/competência"
+                aria-label="Abrir calendário para escolher data"
+              >
+                <CalendarIcon className="w-4 h-4" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-64" align="end">
-              <div className="flex items-center justify-between mb-2">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  aria-label="Ano anterior"
-                  onClick={() => setAnoCalendario((a) => a - 1)}
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </Button>
-                <span className="text-sm font-bold">{anoCalendario}</span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  aria-label="Ano seguinte"
-                  onClick={() => setAnoCalendario((a) => a + 1)}
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                {Array.from({ length: 12 }, (_, i) => {
-                  const valor = `${anoCalendario}-${String(i + 1).padStart(2, '0')}`
-                  const ativo = valor === competencia
-                  return (
-                    <button
-                      key={valor}
-                      type="button"
-                      onClick={() => {
-                        setCompetencia(valor)
-                        setCalendarioAberto(false)
-                      }}
-                      className={`text-xs py-1.5 rounded-md transition ${
-                        ativo
-                          ? 'bg-teal-600 text-white font-semibold'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {new Date(anoCalendario, i, 1)
-                        .toLocaleDateString('pt-BR', { month: 'short' })
-                        .replace('.', '')}
-                    </button>
-                  )
-                })}
+            <PopoverContent
+              align="center"
+              className="w-auto p-0 bg-white border-slate-200 shadow-lg"
+            >
+              <div className="p-3">
+                <Calendar
+                  mode="single"
+                  selected={dataReferenciaCalendario}
+                  onSelect={(date) => {
+                    if (date) {
+                      const y = date.getFullYear()
+                      const m = String(date.getMonth() + 1).padStart(2, '0')
+                      const d = String(date.getDate()).padStart(2, '0')
+                      const iso = `${y}-${m}-${d}`
+                      setAnoMes(`${y}-${m}`)
+                      setDataInicio(iso)
+                      setDataFim(iso)
+                      setFiltroPeriodoTipo('periodo')
+                      setCalendarioPopoverOpen(false)
+                    }
+                  }}
+                  initialFocus
+                />
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-[11px] text-slate-500"
+                    onClick={() => {
+                      aplicarFiltroRapido('este_mes')
+                      setCalendarioPopoverOpen(false)
+                    }}
+                  >
+                    Mês Atual
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-[11px] text-slate-500"
+                    onClick={() => setCalendarioPopoverOpen(false)}
+                  >
+                    Fechar
+                  </Button>
+                </div>
               </div>
             </PopoverContent>
           </Popover>
+
+          {/* Seta próximo */}
           <Button
-            variant="outline"
+            variant="ghost"
             size="icon"
-            aria-label="Mês seguinte"
-            onClick={() => deslocarMes(1)}
+            onClick={() => navegarMes(1)}
+            className="h-8 w-8 text-slate-700 hover:bg-slate-100 rounded-lg"
+            title="Próximo período"
+            aria-label="Próximo período"
           >
             <ChevronRight className="w-4 h-4" />
           </Button>
         </div>
       </div>
 
-      {/* 2. RESUMO DO PERÍODO (PREVISTO × EFETIVADO) */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Resumo do Período</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-3 text-xs">
-          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 space-y-1">
-            <p className="font-semibold text-slate-500 uppercase text-[10px] tracking-wider">
-              Previsto
-            </p>
-            <p className="text-emerald-700">
-              Entradas: <strong>{formatMoneyBRL(resumo.prevEntradas)}</strong>
-            </p>
-            <p className="text-rose-700">
-              Saídas: <strong>{formatMoneyBRL(resumo.prevSaidas)}</strong>
-            </p>
-            <p className={resumo.prevResultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-              Resultado: <strong>{formatMoneyBRL(resumo.prevResultado)}</strong>
-            </p>
+      {/* Caixa de período customizado quando 'periodo' estiver ativo (como em Lançamentos) */}
+      {filtroPeriodoTipo === 'periodo' && (
+        <div className="bg-white rounded-xl p-2.5 px-3 border border-slate-200 flex flex-wrap items-center gap-2.5 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-slate-500 font-medium shrink-0">De:</span>
+            <Input
+              type="date"
+              value={dataInicio}
+              onChange={(e) => setDataInicio(e.target.value)}
+              className="w-full min-w-0 sm:w-36 text-xs h-7"
+              aria-label="Data inicial do período"
+            />
           </div>
-          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 space-y-1">
-            <p className="font-semibold text-slate-500 uppercase text-[10px] tracking-wider">
-              Efetivado
-            </p>
-            <p className="text-emerald-700">
-              Entradas: <strong>{formatMoneyBRL(resumo.efeEntradas)}</strong>
-            </p>
-            <p className="text-rose-700">
-              Saídas: <strong>{formatMoneyBRL(resumo.efeSaidas)}</strong>
-            </p>
-            <p className={resumo.efeResultado >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-              Resultado: <strong>{formatMoneyBRL(resumo.efeResultado)}</strong>
-            </p>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-slate-500 font-medium shrink-0">Até:</span>
+            <Input
+              type="date"
+              value={dataFim}
+              onChange={(e) => setDataFim(e.target.value)}
+              className="w-full min-w-0 sm:w-36 text-xs h-7"
+              aria-label="Data final do período"
+            />
           </div>
-        </CardContent>
-      </Card>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setFiltroPeriodoTipo('mes')}
+            className="h-7 text-xs text-slate-500 hover:text-slate-800"
+          >
+            <X className="w-3.5 h-3.5 mr-1" />
+            Voltar para mês
+          </Button>
+        </div>
+      )}
+
+      {/* 2. RESUMO DO PERÍODO — 1 único card com 4 colunas, fiel a Lançamentos
+          (CF3-v3a: apenas a FORMA visual; números/consistência vêm na CF3-v3b) */}
+      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 mb-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            Resumo do Período
+          </div>
+
+          {/* Regime de — seletor idêntico ao de Lançamentos (quadradinho com 2 linhas) */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-slate-500 font-medium">Regime de</span>
+            <span className="text-xs font-bold text-slate-800">Competência Integral</span>
+
+            <TooltipProvider delayDuration={150}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => setModalModoVisualizacaoOpen(true)}
+                    aria-label="Modo de Visualização"
+                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition shadow-2xs hover:border-slate-300"
+                  >
+                    {/* Ícone de quadradinho com 2 linhas */}
+                    <svg
+                      className="w-3.5 h-3.5 text-slate-700"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="3" y="3" width="18" height="18" rx="3" ry="3" />
+                      <line x1="7" y1="9" x2="17" y2="9" />
+                      <line x1="7" y1="15" x2="17" y2="15" />
+                    </svg>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="text-xs font-medium">
+                  Modo de Visualização
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="text-xs w-full text-right border-collapse">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wider font-semibold">
+                <th className="text-left pr-4 w-28"></th>
+                <th className="px-3 text-[#16A34A]">Entradas</th>
+                <th className="px-3 text-[#DC2626]">Saídas</th>
+                <th className="pl-3">Resultado</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {/* Linha 1: Previsto (intensidade suavizada 40-60%) */}
+              <tr>
+                <td className="text-left pr-4 py-1.5 font-medium text-slate-500 text-[11px]">
+                  Previsto
+                </td>
+                <td className="px-3 py-1.5 font-semibold text-[#16A34A]/60">
+                  {formatMoneyBRL(resumo.prevEntradas)}
+                </td>
+                <td className="px-3 py-1.5 font-semibold text-[#DC2626]/60">
+                  {formatMoneyBRL(resumo.prevSaidas)}
+                </td>
+                <td
+                  className={`pl-3 py-1.5 font-semibold ${
+                    resumo.prevResultado >= 0 ? 'text-[#2563EB]/60' : 'text-[#EA580C]/60'
+                  }`}
+                >
+                  {formatMoneyBRL(resumo.prevResultado)}
+                </td>
+              </tr>
+
+              {/* Linha 2: Efetivado (intensidade cheia 100%) */}
+              <tr>
+                <td className="text-left pr-4 py-1.5 font-bold text-slate-700 text-[11px]">
+                  Efetivado
+                </td>
+                <td className="px-3 py-1.5 font-bold text-[#16A34A]">
+                  {formatMoneyBRL(resumo.efeEntradas)}
+                </td>
+                <td className="px-3 py-1.5 font-bold text-[#DC2626]">
+                  {formatMoneyBRL(resumo.efeSaidas)}
+                </td>
+                <td
+                  className={`pl-3 py-1.5 font-bold ${
+                    resumo.efeResultado >= 0 ? 'text-[#2563EB]' : 'text-[#EA580C]'
+                  }`}
+                >
+                  {formatMoneyBRL(resumo.efeResultado)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* 3. SALDOS DISPONÍVEIS (CONTAS + CARTEIRAS | CARTÕES/FATURAS) */}
       <Card>
@@ -690,7 +965,7 @@ export default function CompromissosPage() {
                     className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
                   >
                     <span className="truncate text-slate-600">
-                      {nome} | FATURA {formatoCompetencia(fatura?.competencia ?? competencia)}
+                      {nome} | FATURA {formatoCompetencia(fatura?.competencia ?? anoMes)}
                     </span>
                     <span className="flex items-center gap-2 shrink-0 ml-2">
                       <span className="font-semibold text-slate-900">{formatMoneyBRL(valor)}</span>
@@ -1102,6 +1377,25 @@ export default function CompromissosPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* MODAL DO SELETOR DE MODO DE VISUALIZAÇÃO (3 MODOS) — MESMA JANELA DE LANÇAMENTOS.
+          Nesta build só o Competência Integral calcula; os demais mantêm o padrão. */}
+      <ModalModoVisualizacao
+        open={modalModoVisualizacaoOpen}
+        onOpenChange={setModalModoVisualizacaoOpen}
+        modoAtual={modoVisualizacao}
+        onSelecionarModo={(novoModo) => {
+          if (novoModo === 'competencia_integral') {
+            setModoVisualizacao('competencia_integral')
+            toast.success('Visualização definida para Regime de Competência Integral.')
+          } else {
+            // Modos 2 e 3 em breve
+            toast.info(
+              'Este modo estará disponível em breve com o Orçamento. O modo padrão (Competência Integral) foi mantido.',
+            )
+          }
+        }}
+      />
     </div>
   )
 }
