@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase/client'
 import { WorkspaceMember, AuditoriaOperacao, UserProfileData, SerieLancamento } from '@/types/sap'
+import { getTodayDateString } from '@/lib/formatters'
 
 const db = supabase as any
 
@@ -3750,6 +3751,10 @@ export const lancamentoService = {
           subcategoria_id: dados.subcategoria_id || null,
           observacao: dados.observacao || null,
           primeira_paga: dados.status_pagamento === 'pago',
+          // CF3-v3b-2 build 2 — repassa a "Data" do lançamento ao pai. Na
+          // criação via modal a Data já nasce hoje (getTodayDateString, TZ
+          // America/Porto_Velho); fallback idêntico se vier vazio.
+          data_lancamento: dados.data || getTodayDateString(),
         },
         dados.created_by,
       )
@@ -4399,6 +4404,10 @@ export const lancamentoService = {
       subcategoria_id?: string | null
       observacao?: string | null
       primeira_paga?: boolean
+      // CF3-v3b-2 build 2 — "Data" do lançamento/pai, desacoplada do vencimento
+      // da 1ª parcela. Ausente/NULL mantém o comportamento antigo da RPC
+      // (fallback = vencimento da 1ª) — modoCaptura segue intocado.
+      data_lancamento?: string | null
     },
     userId?: string,
   ): Promise<{
@@ -4425,6 +4434,9 @@ export const lancamentoService = {
       p_subcategoria_id: dados.subcategoria_id || null,
       p_observacao: dados.observacao || null,
       p_primeira_paga: Boolean(dados.primeira_paga),
+      // CF3-v3b-2 build 2 — pai nasce com a "Data" do lançamento (no modal:
+      // hoje, TZ Manaus via getTodayDateString) e competência derivada.
+      p_data_lancamento: dados.data_lancamento || null,
       p_user_id: userId || null,
     })
 
@@ -4451,6 +4463,75 @@ export const lancamentoService = {
           }>)
         : [],
     }
+  },
+
+  // CF3-v3b-2 build 2 — Edita o parcelado conta/carteira via RPC atômica
+  // editar_parcelamento_nao_cartao_rpc. p_nova_data_lancamento repassa a nova
+  // "Data" do pai (desacoplada do vencimento da 1ª); sem ela o pai mantém a
+  // Data gravada. Vencimento/valor/quantidade não informados seguem os dados
+  // já gravados no pai.
+  async editarParcelamentoNaoCartao(
+    workspaceId: string,
+    paiId: string,
+    dados: {
+      descricao?: string
+      valor_total?: number
+      data_primeira?: string
+      quantidade?: number
+      data_lancamento?: string | null
+      categoria_id?: string | null
+      subcategoria_id?: string | null
+      observacao?: string | null
+    },
+    userId?: string,
+  ): Promise<{ sucesso: boolean }> {
+    const pai = await this.getById(paiId)
+    if (!pai) throw new Error('Lançamento pai do parcelamento não encontrado')
+
+    const descBase = (dados.descricao ?? (pai.descricao || ''))
+      .replace(/\s*\(\d+\/\d+\)$/, '')
+      .trim()
+    const valorTotal =
+      dados.valor_total !== undefined ? Number(dados.valor_total) : Number(pai.valor || 0)
+    const dataPrimeira =
+      dados.data_primeira || (pai as any).data_primeira_parcela?.substring(0, 10) || pai.data
+    const quantidade =
+      dados.quantidade !== undefined
+        ? Number(dados.quantidade)
+        : Number(pai.total_parcelas || pai.quantidade_parcelas || 1)
+
+    const { data, error } = await db.rpc('editar_parcelamento_nao_cartao_rpc', {
+      p_workspace_id: workspaceId,
+      p_pai_id: paiId,
+      p_descricao: descBase,
+      p_novo_valor_total: valorTotal,
+      p_nova_data_primeira: dataPrimeira,
+      p_nova_quantidade: quantidade,
+      p_nova_data_lancamento: dados.data_lancamento || null,
+      p_categoria_id:
+        dados.categoria_id !== undefined ? dados.categoria_id || null : pai.categoria_id || null,
+      p_subcategoria_id:
+        dados.subcategoria_id !== undefined
+          ? dados.subcategoria_id || null
+          : pai.subcategoria_id || null,
+      p_observacao:
+        dados.observacao !== undefined ? dados.observacao || null : pai.observacao || null,
+      p_user_id: userId || null,
+    })
+
+    if (error) {
+      throw new Error(
+        error.message ||
+          'Não foi possível editar o parcelamento — verifique os dados e tente novamente.',
+      )
+    }
+
+    const res = (data || {}) as Record<string, unknown>
+    if (res.sucesso === false) {
+      throw new Error(String(res.mensagem || 'Falha ao editar o parcelamento.'))
+    }
+
+    return { sucesso: true }
   },
 
   // CF2 — Efetiva o pagamento de UMA parcela não-cartão via RPC idempotente.
@@ -4733,6 +4814,41 @@ export const lancamentoService = {
       return {
         alterados: novaQtd,
         faturasRecalculadas: (res as any)?.faturas_recalculadas || [],
+      }
+    }
+
+    // CF3-v3b-2 build 2 — ramo NÃO-CARTÃO do parcelado: a edição vai pela RPC
+    // atômica editar_parcelamento_nao_cartao_rpc, repassando a nova "Data"
+    // editada do pai em p_nova_data_lancamento (desacoplada do vencimento da
+    // 1ª parcela; sem Data informada o pai mantém a gravada). O CARTÃO ficou
+    // no bloco acima, INTOCADO. Escopo 'este' segue no caminho antigo.
+    const ehParceladoNaoCartao =
+      atual.meio_pagamento_tipo !== 'CARTAO' &&
+      (Boolean(atual.lancamento_pai_id) ||
+        (atual.regime === 'parcelado' &&
+          (atual.total_parcelas || atual.quantidade_parcelas || 1) > 1))
+
+    if (ehParceladoNaoCartao && escopo !== 'este') {
+      await this.editarParcelamentoNaoCartao(
+        workspaceId,
+        atual.lancamento_pai_id || atual.id,
+        {
+          descricao: novosDados.descricao,
+          valor_total: novosDados.valor !== undefined ? Number(novosDados.valor) : undefined,
+          quantidade:
+            novosDados.quantidade_parcelas !== undefined
+              ? Number(novosDados.quantidade_parcelas)
+              : undefined,
+          data_lancamento: novosDados.data || null,
+          categoria_id: novosDados.categoria_id,
+          subcategoria_id: novosDados.subcategoria_id,
+          observacao: novosDados.observacao,
+        },
+        userId,
+      )
+      return {
+        alterados: Number(atual.total_parcelas || atual.quantidade_parcelas || 1),
+        faturasRecalculadas: [],
       }
     }
 
