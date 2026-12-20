@@ -4766,6 +4766,10 @@ export const lancamentoService = {
       categoria_id?: string | null
       subcategoria_id?: string | null
       observacao?: string | null
+      // CF3-v3b-2 build 3 — vencimento da 1ª parcela editado no modal;
+      // repassado a editarParcelamentoNaoCartao no ramo não-cartão. Sem ele o
+      // service cairia no fallback (pai).data, descartando a edição.
+      data_primeira?: string
     },
     userId?: string,
   ): Promise<{ alterados: number; faturasRecalculadas: string[] }> {
@@ -4860,6 +4864,10 @@ export const lancamentoService = {
             novosDados.quantidade_parcelas !== undefined
               ? Number(novosDados.quantidade_parcelas)
               : undefined,
+          // CF3-v3b-2 build 3 — vencimento da 1ª parcela editado no modal.
+          // Fallback no service: sem ele, usa o vencimento real gravado em
+          // public.parcelas (numero_parcela=1) e, por último, a Data do pai.
+          data_primeira: novosDados.data_primeira,
           data_lancamento: novosDados.data || null,
           categoria_id: novosDados.categoria_id,
           subcategoria_id: novosDados.subcategoria_id,

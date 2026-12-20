@@ -1059,6 +1059,9 @@ export default function LancamentosPage() {
                 categoria_id: dadosEdicaoPendentes?.categoria_id,
                 subcategoria_id: dadosEdicaoPendentes?.subcategoria_id,
                 observacao: dadosEdicaoPendentes?.observacao,
+                // CF3-v3b-2 build 3 — vencimento da 1ª parcela editado no modal
+                // (payload do ModalLancamento), repassado até p_nova_data_primeira.
+                data_primeira: dadosEdicaoPendentes?.data_primeira_parcela || undefined,
               },
               user?.id,
             )
@@ -3226,7 +3229,11 @@ export default function LancamentosPage() {
         totalParcelas={lancamentoAlvoEscopo?.total_parcelas}
         temPagas={statusSerieFixa.temPagas}
         competenciasPagas={statusSerieFixa.competenciasPagas}
-        dataEscolhida={dadosEdicaoPendentes?.data || lancamentoAlvoEscopo?.data}
+        dataEscolhida={
+          dadosEdicaoPendentes?.data_primeira_parcela ||
+          dadosEdicaoPendentes?.data ||
+          lancamentoAlvoEscopo?.data
+        }
         dataAlvoPaga={dataAlvoPagaEscopo}
         datasPagasTrecho={datasPagasTrechoEscopo}
         loading={processandoEscopo}
