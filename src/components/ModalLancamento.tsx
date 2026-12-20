@@ -54,7 +54,13 @@ import {
   SubtipoAjuste,
   EfeitoFatura,
 } from '@/types/sap'
-import { orcamentoService, faturaService, fixoService, meioPagamentoService } from '@/services/sap'
+import {
+  orcamentoService,
+  faturaService,
+  fixoService,
+  meioPagamentoService,
+  compromissoService,
+} from '@/services/sap'
 import { ModalAvisoBloqueioFatura, InfoBloqueioFatura } from '@/components/ModalAvisoBloqueioFatura'
 import { useGlobalLoading } from '@/contexts/LoadingContext'
 import { cn } from '@/lib/utils'
@@ -510,20 +516,28 @@ export function ModalLancamento({
       setObservacao(initialData.observacao || '')
       // Se for lançamento com parcelas, limpa eventual sufixo '(x/y)' do título
       const descLimpa = (initialData.descricao || '').replace(/\s*\(\d+\/\d+\)$/, '').trim()
-      // CF3-v3b-2 — em edição de parcelado conta/carteira o campo mostra o
-      // VENCIMENTO GRAVADO da 1ª parcela (data_primeira_parcela do pai),
-      // INDEPENDENTE da "Data" do lançamento. Fallback legado: pai sem o campo
-      // gravado segue com a própria data (não regressa a serie antiga).
-      setDataPrimeiraParcela(
+      // CF3-v3b-2 parte 1 — em edição de parcelado conta/carteira o campo mostra
+      // o VENCIMENTO REAL da 1ª parcela gravado na tabela `parcelas`
+      // (numero_parcela = 1), INDEPENDENTE da "Data" do lançamento/pai — nunca
+      // popular um campo a partir do outro. O pai não tem a data de 1ª parcela
+      // em coluna própria: ela é buscada async abaixo; sem registro (legado),
+      // o campo nasce EM BRANCO e a validação do submit obriga preenchê-lo.
+      const ehParceladoNaoCartaoEdicao =
         initialData.meio_pagamento_tipo !== 'CARTAO' &&
-          (initialData.regime === 'parcelado' ||
-            Boolean(initialData.lancamento_pai_id) ||
-            (initialData.quantidade_parcelas || initialData.total_parcelas || 0) > 1)
-          ? (initialData as any).data_primeira_parcela?.substring(0, 10) ||
-              initialData.data ||
-              getTodayDateString()
-          : '',
-      )
+        (initialData.regime === 'parcelado' ||
+          Boolean(initialData.lancamento_pai_id) ||
+          (initialData.quantidade_parcelas || initialData.total_parcelas || 0) > 1)
+      setDataPrimeiraParcela('')
+      if (ehParceladoNaoCartaoEdicao && initialData.id) {
+        compromissoService
+          .obterDataVencimentoPrimeiraParcela(initialData.id)
+          .then((vencPrimeira) => {
+            if (vencPrimeira) setDataPrimeiraParcela(vencPrimeira)
+          })
+          .catch(() => {
+            // sem vencimento carregado, o campo segue em branco (obrigatório no submit)
+          })
+      }
       setErroDataPrimeiraParcela(null)
       setDescricao(descLimpa)
       setQuantidadeParcelas(initialData.total_parcelas || initialData.quantidade_parcelas || 1)

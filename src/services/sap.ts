@@ -3093,6 +3093,27 @@ export type CompromissoParcela = {
 }
 
 export const compromissoService = {
+  // CF3-v3b-2 parte 1 — vencimento REAL da 1ª parcela gravado em public.parcelas
+  // (numero_parcela = 1), lido do PAI do parcelamento conta/carteira. Serve à
+  // EDIÇÃO no modal: o campo "Data de vencimento da 1ª parcela" mostra o valor
+  // gravado, independente da "Data" do lançamento (nunca popular um pelo outro).
+  // Sem registro (legado) devolve null e o campo fica em branco no modal.
+  async obterDataVencimentoPrimeiraParcela(paiId: string): Promise<string | null> {
+    const { data, error } = await db
+      .from('parcelas')
+      .select('data_vencimento')
+      .eq('lancamento_id', paiId)
+      .eq('numero_parcela', 1)
+      .limit(1)
+
+    if (error) {
+      throw new Error(error.message || 'Erro ao carregar o vencimento da 1ª parcela.')
+    }
+
+    const venc = (data as Array<{ data_vencimento: string }> | null)?.[0]?.data_vencimento
+    return venc ? String(venc).substring(0, 10) : null
+  },
+
   // Lista TODAS as parcelas do workspace (RLS: is_member_of_workspace) ordenadas
   // por data de vencimento; parcelas cujo pai foi excluído são descartadas.
   async listarParcelas(workspaceId: string): Promise<CompromissoParcela[]> {
